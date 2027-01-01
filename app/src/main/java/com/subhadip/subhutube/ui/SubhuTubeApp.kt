@@ -457,7 +457,7 @@ fun SubhuTubeApp(controller: MediaController?, onPipRequest: () -> Unit) {
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(containerColor = Color(0xFF161616)) {
+            ModalDrawerSheet(drawerContainerColor = Color(0xFF161616)) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 14.dp)) {
                     Row(Modifier.padding(start = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Logo()

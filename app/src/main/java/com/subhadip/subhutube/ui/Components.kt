@@ -280,8 +280,8 @@ fun EmptyState(
     title: String,
     text: String,
     actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAction: (() -> Unit)? = null
 ) {
     Column(
         modifier

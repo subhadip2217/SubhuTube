@@ -21,9 +21,9 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this).build()
-        mediaSession = MediaSession.Builder(this, player)
-            .setCallback(object : MediaSession.Callback() {})
-            .build()
+        // Default MediaSession callback: the framework media notification and
+        // controller commands (play/pause/seek) work out of the box.
+        mediaSession = MediaSession.Builder(this, player).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =

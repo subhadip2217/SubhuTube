@@ -219,7 +219,7 @@ fun ShortsScreen(
                 ) {
                     RailButton(Icons.Filled.ThumbUp, v.likesLabel, isLiked) { state.toggleLike(v.id) }
                     RailButton(Icons.Filled.ThumbDown, "Dislike", state.disliked.contains(v.id)) { state.toggleDislike(v.id) }
-                    RailButton(Icons.Outlined.ChatBubbleOutline, "${state.commentsFor(v.id).size}") {
+                    RailButton(Icons.Outlined.ChatBubbleOutline, "${state.commentsFor(v.id).size}", false) {
                         toast("Comments open on the full video page")
                     }
                     RailButton(Icons.Filled.Share, "Share", false) { onShare(v) }

@@ -156,7 +156,7 @@ fun LibraryScreen(
                             }
                         }
                     }
-                    if (rowTiles.size == 1) SpacerGrow()
+                    if (rowTiles.size == 1) Box(Modifier.weight(1f))
                 }
             }
         }
