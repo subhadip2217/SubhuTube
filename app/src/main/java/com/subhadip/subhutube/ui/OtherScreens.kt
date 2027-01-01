@@ -544,7 +544,7 @@ fun PremiumScreen(state: AppState) {
                 } else {
                     Button(
                         onClick = {
-                            state.setPremium(true)
+                            state.updatePremium(true)
                             Toast.makeText(context, "Welcome to SubhuTube Premium — free forever", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.padding(top = 22.dp),
@@ -757,10 +757,10 @@ fun SettingsScreen(state: AppState, onOpenPremium: () -> Unit) {
         item {
             SettingsCard("Playback") {
                 SettingToggleRow("Autoplay next video", "Automatically play the next Up Next video when one ends.", state.autoplay) {
-                    state.setAutoplay(it); toast("Autoplay ${if (it) "On" else "Off"}")
+                    state.updateAutoplay(it); toast("Autoplay ${if (it) "On" else "Off"}")
                 }
                 SettingToggleRow("Premium plan", "Ad-free UI, background play, miniplayer, PiP and free MP4 downloads.", state.premium) {
-                    state.setPremium(it); toast(if (it) "Premium active — ₹0" else "Premium off — free plan")
+                    state.updatePremium(it); toast(if (it) "Premium active — ₹0" else "Premium off — free plan")
                 }
                 TextButton(onClick = onOpenPremium) { Text("View Premium details") }
             }
@@ -844,11 +844,11 @@ fun SettingsScreen(state: AppState, onOpenPremium: () -> Unit) {
                 SpacerH(12)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = {
-                        state.setYtApiKey(apiKey)
+                        state.updateYtApiKey(apiKey)
                         toast(if (apiKey.isBlank()) "API key cleared — using library search" else "API key saved — search is now live")
                     }) { Text("Save key") }
                     TextButton(onClick = {
-                        apiKey = ""; state.setYtApiKey(""); toast("API key cleared")
+                        apiKey = ""; state.updateYtApiKey(""); toast("API key cleared")
                     }) { Text("Clear key") }
                 }
             }

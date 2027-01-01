@@ -445,7 +445,7 @@ fun WatchScreen(
             ) {
                 Text("Up next", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Text("Autoplay", color = DimColor, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
-                Switch(checked = state.autoplay, onCheckedChange = { state.setAutoplay(it) })
+                Switch(checked = state.autoplay, onCheckedChange = { state.updateAutoplay(it) })
             }
         }
         items(upNext.take(14), key = { it.id }) { v ->

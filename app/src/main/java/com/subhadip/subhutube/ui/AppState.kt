@@ -158,17 +158,17 @@ class AppState(val store: Store) {
         store.putString("profileEmail", profileEmail)
     }
 
-    fun setAutoplay(value: Boolean) {
+    fun updateAutoplay(value: Boolean) {
         autoplay = value
         store.putBool("autoplay", value)
     }
 
-    fun setPremium(value: Boolean) {
+    fun updatePremium(value: Boolean) {
         premium = value
         store.putBool("premium", value)
     }
 
-    fun setYtApiKey(value: String) {
+    fun updateYtApiKey(value: String) {
         ytApiKey = value.trim()
         store.putString("ytKey", ytApiKey)
     }
