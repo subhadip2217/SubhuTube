@@ -1,72 +1,102 @@
-# SubhuPlay
+# SubhuTube Premium
 
-**Discover videos. Keep what you learn.**
+**A free, premium-style video app — built fresh in React.** No ads slots in SubhuTube's own
+interface or player, miniplayer, background play, Shorts, and **free MP4 downloads** for
+direct / creator-owned videos. ₹0 forever — there is no checkout.
 
-SubhuPlay is an independent Android video-discovery and study companion. It is designed to add a personal learning workspace around public videos: topic discovery, private study notes, and a focused place to collect what you learn.
+> SubhuTube is an independent project and is **not affiliated with YouTube or Google**.
+> YouTube videos play through the official embed player (`youtube-nocookie.com`).
+> Downloads are provided only for direct files and content you own or are licensed to download —
+> see [How downloads work](#how-downloads-work) below.
 
-The Android app's working product name is **SubhuPlay**. The repository slug is being reviewed separately because third-party video-platform branding rules restrict names that imitate or derive from a platform's brand.
+## ✦ Features
 
-## Current foundation
+| Feature | What you get |
+|---|---|
+| **Ad-free experience** | Zero sponsored slots anywhere in SubhuTube's UI or its MP4 player |
+| **Premium player** | PiP, miniplayer that follows you around the app, background (audio-only) play with an equalizer bar, theater mode, fullscreen, 0.5×–2× speed |
+| **Free downloads** | Every direct MP4 downloads to your device with a live progress bar; records kept in the Downloads tab |
+| **YouTube download options** | For YouTube videos: download thumbnail, downloadable info file, offline bookmark |
+| **Shorts** | Full-screen vertical feed, snap scrolling, like / share / MP4-download per Short |
+| **Home + categories** | Chips for Music, Coding, Tech, Movies, Nature, Comedy, Study, Live, Ambient |
+| **Watch page** | Like/dislike, subscribe, share, save, comments (post your own), description, Up Next with autoplay |
+| **Search** | Library search instantly; paste any YouTube/MP4 link to open it; optional **live YouTube-wide search** with a free YouTube Data API key (Settings) |
+| **Voice search** | Where the browser supports it |
+| **Library** | History, Watch Later, Liked, Subscriptions, Your Videos, Downloads — all stored locally on-device |
+| **Upload / Add** | Paste a YouTube link or a direct `.mp4` link to add it to your library |
+| **Premium page** | Feature list, honest comparison table, FAQ |
+| **Settings** | Profile, autoplay, data saver, reduce motion, API key, clear local data |
+| **Responsive + PWA-ready** | Mobile bottom nav, collapsible sidebar, installable manifest |
 
-- Native Android app built with Kotlin and Jetpack Compose.
-- Google sign-in using Android Credential Manager (no password collection and no scraping Google or YouTube WebView cookies).
-- Public video search through the official YouTube Data API.
-- Official embedded YouTube player with platform controls and monetization behaviour intact.
-- Local study notes stored on the device.
-- Custom SubhuPlay launcher mark and dark visual identity.
-- GitHub Actions workflow for debug APK builds.
+Keyboard: `/` focuses search, `Esc` closes menus/dialogs.
 
-## Platform and policy boundaries
+## How downloads work
 
-SubhuPlay is not an official YouTube app and must not imitate YouTube's product name, logo, or overall look and feel.
+- **Direct MP4 videos** (the openly-licensed Blender/Chromecast library and any MP4 link you add):
+  the app fetches the file with progress and saves it to your device's Downloads folder — a true
+  offline copy, recorded on the Downloads tab.
+- **YouTube videos**: YouTube's terms reserve full-video downloads for YouTube Premium inside
+  YouTube's own apps, so SubhuTube never copies YouTube streams. The **Download** button offers the
+  thumbnail, a `.txt` info file, and an offline bookmark instead. (The official embed player may itself
+  occasionally show YouTube's own platform ads — no third-party app can legally remove those.)
+- Add your own channel's videos via **+ Create → Add a video** with a direct MP4 link to get full
+  download/PiP/background features on them.
 
-- YouTube videos play through the official embedded player. The app does not suppress ads, remove player controls, alter thumbnails, or interfere with platform playback.
-- The YouTube Data API does not grant permission to download or cache copies of YouTube audiovisual content or enable offline playback. Offline files, when added, will be restricted to content the user owns or has permission to download.
-- The project will focus on independent value such as study notes, timestamp-based learning, topic collections, and cross-source discovery rather than being a one-to-one YouTube clone.
-- Search results are subject to API availability and quota. The default YouTube Data API allocation currently lists 100 search.list calls per day; additional page requests also use quota.
+## Run locally
 
-## Configure local credentials
+```bash
+npm install
+npm run dev      # http://localhost:5173
+```
 
-Do not commit API keys, OAuth client IDs, signing keys, or Google service configuration files.
+Production build:
 
-Add these values to your user Gradle properties file.
+```bash
+npm run build    # output in dist/
+npm run preview
+```
 
-Windows location: %USERPROFILE%\.gradle\gradle.properties
+## Optional: live YouTube search
 
-    YOUTUBE_DATA_API_KEY=YOUR_RESTRICTED_YOUTUBE_DATA_API_KEY
-    GOOGLE_WEB_CLIENT_ID=YOUR_WEB_APPLICATION_OAUTH_CLIENT_ID
+1. Create a free key: Google Cloud Console → enable **YouTube Data API v3** → Credentials → API key.
+2. Paste it in **Settings → Live YouTube search** (stored only in your browser), or set it at build time:
 
-Enable the YouTube Data API v3 in Google Cloud Console and create an API key restricted to the Android application ID:
+```bash
+cp .env.example .env.local   # then put VITE_YOUTUBE_API_KEY=... inside
+```
 
-    com.subhadip.subhuplay
+## Deploy on Vercel
 
-Restrict the key using the app's signing certificate SHA-1 fingerprint before distributing builds. For Google sign-in, configure the OAuth consent screen and create the required Android and Web application OAuth clients. The Web client ID is used by Credential Manager to request the Google ID token.
+This repo is Vercel-ready (`vercel.json` rewrites everything to the SPA):
 
-## Build
+1. Import the repo at [vercel.com/new](https://vercel.com/new) — framework preset **Vite** is auto-detected
+   (build `npm run build`, output `dist`).
+2. Optional: add env var `VITE_YOUTUBE_API_KEY`.
+3. Deploy. Done.
 
-The repository CI builds a debug APK using Gradle 9.3.1 and JDK 21. For a local build, install Android SDK platform 37 and Gradle 9.3.1, configure the properties above, then run:
+## Tech stack
 
-    gradle assembleDebug
+- **React 18 + Vite 5** (JavaScript, no build-step surprises)
+- **lucide-react** icons, hand-written CSS (dark premium theme — no UI-kit lock-in)
+- Plays: HTML5 `<video>` for direct MP4s · official YouTube iframe embed (`youtube-nocookie`) for YouTube
+- Persistence: `localStorage` only — no server, no accounts, no tracking
+- CI: GitHub Actions builds the site on every push/PR (`.github/workflows/build.yml`)
 
-The debug APK is produced at:
+## Project structure
 
-    app/build/outputs/apk/debug/app-debug.apk
+```
+index.html                  # shell + title/meta
+public/manifest.webmanifest # PWA manifest
+src/
+  main.jsx                  # entry
+  App.jsx                   # whole app: header, sidebar, watch, shorts, premium, downloads, settings
+  styles.css                # premium dark theme
+  utils.js                  # localStorage, link parsing, downloader with progress
+  data/catalog.js           # video library (direct MP4s + YouTube embeds)
+vercel.json                 # SPA rewrite for Vercel
+```
 
-## Planned work
+## License
 
-1. Complete the account and Google OAuth setup, including consent for any YouTube account data beyond public search.
-2. Add a proper library for user-curated collections and timestamped notes.
-3. Add cross-source discovery so SubhuPlay has value beyond YouTube content alone.
-4. Add offline downloads only for creator-owned or explicitly licensed media.
-5. Add playback, accessibility, privacy, and device compatibility tests before releasing an APK.
-
-## Privacy
-
-The initial version stores the signed-in display name, email, and study note locally on the device. It does not upload those values to a project server. A public privacy policy and deletion flow are required before a public release with cloud accounts or synced personal data.
-
-## References
-
-- YouTube API Services Developer Policies: https://developers.google.com/youtube/terms/developer-policies/
-- YouTube API Services Branding Guidelines: https://developers.google.com/youtube/terms/branding-guidelines
-- YouTube Data API search.list: https://developers.google.com/youtube/v3/docs/search/list
-- Google Credential Manager sign-in: https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation
+Apache-2.0 — see [LICENSE](./LICENSE). Sample MP4 films belong to their respective creators
+(Blender Institute open movies, Google Chromecast samples) under their own licenses.
