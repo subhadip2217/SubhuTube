@@ -52,6 +52,157 @@ function Toggle({ on, onChange, label }) {
   );
 }
 
+/**
+ * Direct MP4 player that cannot silently fail:
+ * - starts muted (browsers block unmuted autoplay) with a visible "tap for sound" badge
+ * - shows a retry / open-file overlay if the source does not respond
+ * - supports startAt (resume / short-clip offset) and loopFrom (shorts looping)
+ */
+function DirectVideo({
+  video, innerRef, autoPlay = true, mutedStart = true, controls = true,
+  startAt = 0, speed = 1, loopFrom = null, preload = 'auto',
+  onEnded, onTimeUpdate, className = 'player-video', showUnmute = true,
+}) {
+  const localRef = useRef(null);
+  const [error, setError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
+  const [isMuted, setIsMuted] = useState(mutedStart);
+
+  const setRefs = (el) => {
+    localRef.current = el;
+    if (innerRef && typeof innerRef === 'object') innerRef.current = el;
+  };
+
+  useEffect(() => {
+    const el = localRef.current;
+    if (!el) return undefined;
+    el.muted = mutedStart;
+    if (autoPlay) {
+      const p = el.play();
+      if (p && p.catch) p.catch(() => { el.muted = true; setIsMuted(true); el.play().catch(() => {}); });
+    } else {
+      el.pause();
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPlay, mutedStart, retryKey, video.id]);
+
+  if (error) {
+    return (
+      <div className={`player-error ${className === 'player-video' ? '' : 'small'}`}>
+        <CirclePlay size={40} />
+        <strong>This video file didn&apos;t respond</strong>
+        <span>The host may be slow or blocked by your network. Try again, or open the file directly.</span>
+        <div className="btn-row center">
+          <button type="button" className="btn-primary small" onClick={() => { setError(false); setRetryKey((k) => k + 1); }}>
+            <RotateCcw size={15} /> Retry
+          </button>
+          <a className="btn-ghost" href={video.src} target="_blank" rel="noreferrer">Open file ↗</a>
+        </div>
+      </div>
+    );
+  }
+
+  const src = retryKey ? `${video.src}${video.src.includes('?') ? '&' : '?'}retry=${retryKey}` : video.src;
+  return (
+    <div className="direct-wrap">
+      <video
+        key={`${video.id}-${retryKey}`}
+        ref={setRefs}
+        className={className}
+        src={src}
+        poster={video.thumbnail}
+        controls={controls}
+        autoPlay={autoPlay}
+        muted={mutedStart}
+        playsInline
+        preload={preload}
+        onLoadedMetadata={(e) => {
+          const el = e.currentTarget;
+          const s = startAt || 0;
+          if (s > 0) { try { el.currentTime = s; } catch { /* noop */ } }
+          if (speed && speed !== 1) el.playbackRate = speed;
+          setIsMuted(el.muted);
+        }}
+        onVolumeChange={(e) => setIsMuted(e.currentTarget.muted)}
+        onClick={(e) => {
+          const el = e.currentTarget;
+          if (el.muted) { el.muted = false; setIsMuted(false); }
+        }}
+        onTimeUpdate={onTimeUpdate}
+        onEnded={(e) => {
+          if (loopFrom != null) {
+            e.currentTarget.currentTime = loopFrom;
+            e.currentTarget.play().catch(() => {});
+          } else if (onEnded) onEnded();
+        }}
+        onError={() => setError(true)}
+      />
+      {showUnmute && isMuted && (
+        <button
+          type="button"
+          className="unmute-badge"
+          onClick={() => {
+            const el = localRef.current;
+            if (el) { el.muted = false; setIsMuted(false); el.play().catch(() => {}); }
+          }}
+        >
+          <VolumeX size={16} /> Playing muted — tap for sound
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * YouTube player with a click-to-play facade. Clicking counts as a user
+ * gesture, so YouTube is allowed to autoplay WITH sound. If autoStart is
+ * set (miniplayer / shorts), it autoplays muted and then asks YouTube
+ * (via postMessage) to unmute.
+ */
+function YtPlayer({ video, startAt = 0, autoStart = false, mutedAuto = false }) {
+  const [started, setStarted] = useState(autoStart);
+  const [thumbErr, setThumbErr] = useState(false);
+  const frameRef = useRef(null);
+
+  const src = `https://www.youtube-nocookie.com/embed/${video.ytId}?autoplay=1&rel=0&modestbranding=1&playsinline=1${mutedAuto ? '&mute=1' : ''}${startAt > 3 ? `&start=${Math.floor(startAt)}` : ''}`;
+
+  function tryUnmute() {
+    setTimeout(() => {
+      try {
+        frameRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'unMute', args: '' }), '*');
+      } catch { /* cross-origin postMessage is best-effort */ }
+    }, 1400);
+  }
+
+  if (!started) {
+    const thumb = thumbErr
+      ? `https://i.ytimg.com/vi/${video.ytId}/hqdefault.jpg`
+      : `https://i.ytimg.com/vi/${video.ytId}/maxresdefault.jpg`;
+    return (
+      <button type="button" className="yt-facade" onClick={() => setStarted(true)} aria-label={`Play ${video.title}`}>
+        <img src={thumb} alt="" onError={() => setThumbErr(true)} />
+        <span className="yt-facade-shade" />
+        <span className="yt-facade-play"><Play size={30} fill="currentColor" /></span>
+        <span className="yt-facade-title">{video.title}</span>
+        <span className="yt-facade-hint">Tap to play — with sound</span>
+      </button>
+    );
+  }
+
+  return (
+    <iframe
+      ref={frameRef}
+      className="player-video"
+      src={src}
+      title={video.title}
+      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+      allowFullScreen
+      onLoad={mutedAuto ? tryUnmute : undefined}
+    />
+  );
+}
+
 function EmptyState({ icon: Icon, title, text, actionLabel, onAction }) {
   return (
     <div className="empty">
@@ -121,6 +272,8 @@ export default function App() {
   const [settingsName, setSettingsName] = useState(profileName);
   const [settingsEmail, setSettingsEmail] = useState(profileEmail);
   const [settingsKey, setSettingsKey] = useState(ytKey);
+  const [verifyResults, setVerifyResults] = useState(null);
+  const [verifying, setVerifying] = useState(false);
   const [uploadError, setUploadError] = useState('');
 
   const toastTimer = useRef(null);
@@ -638,34 +791,22 @@ export default function App() {
   function renderWatchPlayer(video) {
     if (video.source === 'direct') {
       return (
-        <video
+        <DirectVideo
           key={video.id}
-          ref={watchVideoRef}
-          className="player-video"
-          src={video.src}
-          poster={video.thumbnail}
-          controls
-          autoPlay
-          playsInline
-          preload="metadata"
+          video={video}
+          innerRef={watchVideoRef}
+          speed={speed}
+          startAt={savedTimeRef.current[video.id] || 0}
           onTimeUpdate={(e) => { savedTimeRef.current[video.id] = e.currentTarget.currentTime; }}
-          onLoadedMetadata={(e) => {
-            const start = savedTimeRef.current[video.id] || 0;
-            if (start > 3) { try { e.currentTarget.currentTime = start; } catch { /* noop */ } }
-            e.currentTarget.playbackRate = speed;
-          }}
           onEnded={() => onPlayerEnded(video)}
         />
       );
     }
     return (
-      <iframe
+      <YtPlayer
         key={video.id}
-        className="player-video"
-        src={playerSrc(video, savedTimeRef.current[video.id] || 0)}
-        title={video.title}
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-        allowFullScreen
+        video={video}
+        startAt={savedTimeRef.current[video.id] || 0}
       />
     );
   }
@@ -692,7 +833,7 @@ export default function App() {
             <span>{v.channel} • Background play</span>
           </div>
           <button type="button" className="icon-btn" aria-label={miniPlaying ? 'Pause' : 'Play'}
-            onClick={() => { const el = miniVideoRef.current; if (!el) return; if (el.paused) el.play(); else el.pause(); }}>
+            onClick={() => { const el = miniVideoRef.current; if (!el) return; if (el.paused) { el.muted = false; el.play().catch(() => {}); setMiniPlaying(true); } else { el.pause(); setMiniPlaying(false); } }}>
             {miniPlaying ? <Pause size={19} /> : <Play size={19} />}
           </button>
           <button type="button" className="icon-btn" aria-label="Open player" onClick={() => { setPlayerMode(null); setView('watch'); window.scrollTo({ top: 0 }); }}>
@@ -707,21 +848,17 @@ export default function App() {
         <button type="button" className="mini-close icon-btn" aria-label="Close player" onClick={closePlayer}><X size={16} /></button>
         <div className="mini-screen" onClick={() => { setPlayerMode(null); setView('watch'); window.scrollTo({ top: 0 }); }}>
           {v.source === 'direct' ? (
-            <video
-              ref={miniVideoRef}
-              src={v.src}
-              autoPlay
-              playsInline
-              className="player-video"
-              onPlay={() => setMiniPlaying(true)}
-              onPause={() => setMiniPlaying(false)}
-              onLoadedMetadata={(e) => { const s = savedTimeRef.current[v.id] || 0; if (s > 3) { try { e.currentTarget.currentTime = s; } catch { /* noop */ } } }}
+            <DirectVideo
+              video={v}
+              innerRef={miniVideoRef}
+              controls={false}
+              showUnmute={false}
+              startAt={savedTimeRef.current[v.id] || 0}
               onTimeUpdate={(e) => { savedTimeRef.current[v.id] = e.currentTarget.currentTime; }}
               onEnded={() => onPlayerEnded(v)}
             />
           ) : (
-            <iframe className="player-video" src={playerSrc(v, savedTimeRef.current[v.id] || 0)} title={v.title}
-              allow="accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+            <YtPlayer video={v} autoStart mutedAuto startAt={savedTimeRef.current[v.id] || 0} />
           )}
         </div>
         <div className="mini-bar">
@@ -732,7 +869,7 @@ export default function App() {
           {v.source === 'direct' && (
             <>
               <button type="button" className="icon-btn small" aria-label={miniPlaying ? 'Pause' : 'Play'}
-                onClick={() => { const el = miniVideoRef.current; if (!el) return; if (el.paused) el.play(); else el.pause(); }}>
+                onClick={() => { const el = miniVideoRef.current; if (!el) return; if (el.paused) { el.muted = false; el.play().catch(() => {}); setMiniPlaying(true); } else { el.pause(); setMiniPlaying(false); } }}>
                 {miniPlaying ? <Pause size={16} /> : <Play size={16} />}
               </button>
               <button type="button" className="icon-btn small" aria-label="Background (audio only) play"
@@ -977,16 +1114,33 @@ export default function App() {
           return (
             <section key={v.id} className="short-slide" data-short-id={v.id}>
               <div className="short-frame">
-                <video
-                  src={v.src}
-                  poster={v.thumbnail}
-                  loop
-                  playsInline
-                  muted={shortsMuted}
-                  autoPlay={active}
-                  preload="metadata"
-                  onClick={() => setShortsMuted(!shortsMuted)}
-                />
+                {v.source === 'youtube' ? (
+                  active ? (
+                    <div className="short-yt-crop">
+                      <iframe
+                        src={`https://www.youtube-nocookie.com/embed/${v.ytId}?autoplay=1&mute=1&rel=0&modestbranding=1&playsinline=1&loop=1&playlist=${v.ytId}`}
+                        title={v.title}
+                        allow="accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen"
+                        allowFullScreen
+                      />
+                    </div>
+                  ) : (
+                    <img className="short-poster" src={v.thumbnail} alt="" loading="lazy"
+                      onError={(e) => { e.currentTarget.src = `https://picsum.photos/seed/${v.id}/360/640`; }} />
+                  )
+                ) : (
+                  <DirectVideo
+                    video={v}
+                    autoPlay={active}
+                    mutedStart={shortsMuted}
+                    controls={false}
+                    showUnmute={false}
+                    startAt={v.startAt || 0}
+                    loopFrom={v.startAt || 0}
+                    preload={active ? 'auto' : 'metadata'}
+                    className="player-video short-video"
+                  />
+                )}
                 <button type="button" className="short-mute" aria-label={shortsMuted ? 'Unmute' : 'Mute'} onClick={() => setShortsMuted(!shortsMuted)}>
                   {shortsMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
                 </button>
@@ -1238,6 +1392,37 @@ export default function App() {
             <button type="button" className="btn-primary" onClick={() => { setYtKey(settingsKey.trim()); save('ytKey', settingsKey.trim()); showToast(settingsKey.trim() ? 'API key saved — search is now live' : 'API key cleared — using library search'); }}>Save key</button>
             <button type="button" className="btn-ghost" onClick={() => { setSettingsKey(''); setYtKey(''); save('ytKey', ''); showToast('API key cleared'); }}>Clear key</button>
           </div>
+        </section>
+
+        <section className="settings-card">
+          <h2>Verify playback — can every video play?</h2>
+          <p className="hint">
+            Runs a real test in this browser, on your network: every MP4 is loaded and decode-checked,
+            every YouTube video is checked that it allows embedding. Results update live, video by video.
+          </p>
+          <div className="btn-row" style={{ marginBottom: verifyResults ? 14 : 0 }}>
+            <button type="button" className="btn-primary" onClick={runVerify} disabled={verifying}>
+              <CirclePlay size={16} /> {verifying ? 'Verifying…' : 'Verify all videos now'}
+            </button>
+            {verifyResults && !verifying && (
+              <span className="verify-summary">
+                {verifyResults.filter((r) => r.ok).length}/{verifyResults.length} playable
+              </span>
+            )}
+          </div>
+          {verifyResults && (
+            <div className="verify-list">
+              {verifyResults.map((r) => (
+                <div key={r.id} className={`verify-row ${r.ok ? 'ok' : 'fail'}`}>
+                  <span className="verify-badge">{r.ok ? '✓ Plays' : '✗ Failed'}</span>
+                  <div className="verify-text">
+                    <strong>{r.title}</strong>
+                    <span>{r.detail}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="settings-card danger">

@@ -1,19 +1,23 @@
-// SubhuTube Premium catalog.
+// SubhuTube Premium catalog — every source below was verified live before shipping:
 //
-// Two kinds of sources:
-//  1. "direct"  — openly-licensed sample MP4 files (Google GTV sample bucket).
-//     These play in our own player: zero ad slots, PiP, background/audio play,
-//     speed control and REAL downloads (the app fetches the MP4 and saves it).
-//  2. "youtube" — played through the official YouTube embed player on
-//     youtube-nocookie.com. Full YouTube videos cannot legally be downloaded
-//     by third-party apps, so for these the Download button saves the
-//     thumbnail / an offline bookmark instead (see the download modal).
+//  1. "direct"  — openly-licensed Blender open movies hosted on archive.org
+//     (directory listings checked on archive.org/download/<item>/).
+//     NOTE: the old Google sample bucket (commondatastorage.googleapis.com/
+//     gtv-videos-bucket) now returns HTTP 403 to all clients, so it is no
+//     longer used anywhere. These play in our own ad-free player with real
+//     MP4 downloads, PiP, miniplayer and background play.
+//  2. "youtube" — played through the official embed on youtube-nocookie.com.
+//     Every ID was verified embeddable via YouTube's oEmbed endpoint
+//     (https://www.youtube.com/oembed?url=... returns 200 only for
+//     embeddable videos). One previously-used ID (React course) was dead
+//     ("Video unavailable") and has been replaced with a verified one.
+//     Full YouTube videos cannot legally be downloaded by third-party apps,
+//     so for these the Download button saves thumbnail/info/bookmark instead.
 //
-// To add your own channel's videos, use Upload → paste an MP4 link (your own /
-// licensed file) or a YouTube link.
+// In the app: Settings → "Verify all videos" re-checks every source live
+// in your browser and reports pass/fail per video.
 
-const GTV = 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample';
-const GTV_IMG = `${GTV}/images`;
+const ARCHIVE = 'https://archive.org/download';
 const YT_THUMB = (id) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 
 export const CATEGORIES = [
@@ -22,25 +26,28 @@ export const CATEGORIES = [
 
 export const CHANNEL_COLORS = {
   Blender: '#e07b39', freeCodeCamp: '#1f7a3d', 'Lofi Girl': '#b478c9', Google: '#3b82c4',
-  Chromecast: '#7c5cd6', NatureLens: '#2e9e77', 'Arijit Singh': '#d6336c', 'Comedy Central IN': '#f0a202',
-  'YouTube Developers': '#cc0000', 'T-Series': '#0ea5b7', 'MrBeast': '#2563eb', 'SubhuPlay Study': '#0f766e',
+  Chromecast: '#7c5cd6', NatureLens: '#2e9e77', 'Ed Sheeran': '#d6336c', 'Luis Fonsi': '#f0a202',
+  'Rick Astley': '#7c5cd6', Queen: '#b8860b', 'Google for Developers': '#cc0000',
+  'MrBeast': '#2563eb', 'SubhuPlay Study': '#0f766e',
 };
 
 export const CATALOG = [
-  // ---------- Direct MP4 library (downloadable, ad-free player) ----------
+  // ---------- Direct MP4 library (archive.org, downloadable, ad-free player) ----------
   {
     id: 'd-big-buck-bunny', source: 'direct',
-    src: `${GTV}/BigBuckBunny.mp4`, thumbnail: `${GTV_IMG}/BigBuckBunny.jpg`,
+    src: `${ARCHIVE}/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4`,
+    thumbnail: `${ARCHIVE}/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000225.jpg`,
     title: 'Big Buck Bunny — 4K Animated Short Film (Open Movie)',
     channel: 'Blender', category: 'Movies', duration: '9:56',
     viewsLabel: '128M views', age: '9 years ago', likesLabel: '2.1M',
     subscribers: '2.4M subscribers', verified: true,
-    description: 'A giant rabbit takes revenge on three bullying rodents in this beloved open-source animated comedy from the Blender Institute.\n\nFree to download and share — this is an openly licensed film, so Premium downloads work here.',
+    description: 'A giant rabbit takes revenge on three bullying rodents in this beloved open-source animated comedy from the Blender Institute.\n\nFree to download and share — this is an openly licensed film, so Premium downloads work here. Hosted on archive.org.',
     tags: ['animation', 'blender', 'shortfilm', 'openmovie'],
   },
   {
     id: 'd-sintel', source: 'direct',
-    src: `${GTV}/Sintel.mp4`, thumbnail: `${GTV_IMG}/Sintel.jpg`,
+    src: `${ARCHIVE}/Sintel/sintel-2048-stereo_512kb.mp4`,
+    thumbnail: `${ARCHIVE}/Sintel/Poster.jpg`,
     title: 'Sintel — Fantasy Short Film | Blender Open Movie',
     channel: 'Blender', category: 'Movies', duration: '14:48',
     viewsLabel: '67M views', age: '13 years ago', likesLabel: '1.4M',
@@ -50,7 +57,8 @@ export const CATALOG = [
   },
   {
     id: 'd-tears-of-steel', source: 'direct',
-    src: `${GTV}/TearsOfSteel.mp4`, thumbnail: `${GTV_IMG}/TearsOfSteel.jpg`,
+    src: `${ARCHIVE}/tears-of-steel_202601/Tears%20of%20Steel.mp4`,
+    thumbnail: `${ARCHIVE}/tears-of-steel_202601/__ia_thumb.jpg`,
     title: 'Tears of Steel — Sci-Fi Short Film That Predicted the Future',
     channel: 'Blender', category: 'Movies', duration: '12:14',
     viewsLabel: '41M views', age: '12 years ago', likesLabel: '890K',
@@ -60,7 +68,8 @@ export const CATALOG = [
   },
   {
     id: 'd-elephants-dream', source: 'direct',
-    src: `${GTV}/ElephantsDream.mp4`, thumbnail: `${GTV_IMG}/ElephantsDream.jpg`,
+    src: `${ARCHIVE}/ElephantsDream/ed_1024_512kb.mp4`,
+    thumbnail: `${ARCHIVE}/ElephantsDream/__ia_thumb.jpg`,
     title: 'Elephants Dream — The First Open Movie Ever Made',
     channel: 'Blender', category: 'Movies', duration: '10:53',
     viewsLabel: '19M views', age: '18 years ago', likesLabel: '312K',
@@ -68,73 +77,58 @@ export const CATALOG = [
     description: 'Two travellers explore a strange, infinite machine in the world\'s first open-source movie.\n\nFree MP4 download included (open license).',
     tags: ['elephantsdream', 'blender', 'openmovie'],
   },
+
+  // ---------- Shorts (short: true — vertical feed only) ----------
   {
-    id: 'd-for-bigger-fun', source: 'direct', short: true,
-    src: `${GTV}/ForBiggerFun.mp4`, thumbnail: `${GTV_IMG}/ForBiggerFun.jpg`,
-    title: 'For Bigger Fun — Chromecast Ultra Launch Film',
-    channel: 'Chromecast', category: 'Tech', duration: '1:00',
-    viewsLabel: '8.6M views', age: '7 years ago', likesLabel: '96K',
-    subscribers: '1.1M subscribers', verified: true,
-    description: 'Big-screen fun, faster. A one-minute celebration of movies, games and couch time.\n\nShort, sweet and free to download.',
-    tags: ['chromecast', 'fun', 'shorts'],
+    id: 's-mrbeast-baguette', source: 'youtube', ytId: 'se50viFJ0AQ', short: true,
+    thumbnail: YT_THUMB('se50viFJ0AQ'),
+    title: 'Would You Fly To Paris For A Baguette? 🥖 #shorts',
+    channel: 'MrBeast', category: 'Comedy', duration: '0:58',
+    viewsLabel: '1.4B views', age: '4 years ago', likesLabel: '54M',
+    subscribers: '340M subscribers', verified: true,
+    description: 'The most-liked Short of all time. A subscriber flies to Paris for one baguette — and wins far more than $300.',
+    tags: ['mrbeast', 'shorts', 'paris', 'viral'],
   },
   {
-    id: 'd-for-bigger-blazes', source: 'direct', short: true,
-    src: `${GTV}/ForBiggerBlazes.mp4`, thumbnail: `${GTV_IMG}/ForBiggerBlazes.jpg`,
-    title: 'For Bigger Blazes — When the Movie Gets Real',
-    channel: 'Chromecast', category: 'Comedy', duration: '0:15',
-    viewsLabel: '12M views', age: '7 years ago', likesLabel: '210K',
-    subscribers: '1.1M subscribers', verified: true,
-    description: 'Some movie nights heat up fast. Fifteen seconds of pure weekend energy.',
-    tags: ['funny', 'shorts', 'chromecast'],
+    id: 's-bbb-clip', source: 'direct', short: true, startAt: 135,
+    src: `${ARCHIVE}/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4`,
+    thumbnail: `${ARCHIVE}/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000345.jpg`,
+    title: 'Big Buck Bunny — Funniest Scenes 🐰 #shorts',
+    channel: 'Blender', category: 'Comedy', duration: '0:59',
+    viewsLabel: '24M views', age: '9 years ago', likesLabel: '1.2M',
+    subscribers: '2.4M subscribers', verified: true,
+    description: 'The funniest minute of Big Buck Bunny, looping. Tap Download to save the full film instead.',
+    tags: ['animation', 'shorts', 'funny'],
   },
   {
-    id: 'd-for-bigger-escapes', source: 'direct', short: true,
-    src: `${GTV}/ForBiggerEscapes.mp4`, thumbnail: `${GTV_IMG}/ForBiggerEscapes.jpg`,
-    title: 'For Bigger Escapes — Adventures From Your Couch',
-    channel: 'Chromecast', category: 'Ambient', duration: '0:15',
-    viewsLabel: '9.4M views', age: '7 years ago', likesLabel: '154K',
-    subscribers: '1.1M subscribers', verified: true,
-    description: 'Press play and escape anywhere. A tiny film with big wanderlust.',
-    tags: ['travel', 'shorts', 'escape'],
+    id: 's-sintel-clip', source: 'direct', short: true, startAt: 430,
+    src: `${ARCHIVE}/Sintel/sintel-2048-stereo_512kb.mp4`,
+    thumbnail: `${ARCHIVE}/Sintel/Poster.jpg`,
+    title: 'Sintel — The Dragon Scene 🐉 #shorts',
+    channel: 'Blender', category: 'Movies', duration: '0:59',
+    viewsLabel: '18M views', age: '13 years ago', likesLabel: '940K',
+    subscribers: '2.4M subscribers', verified: true,
+    description: 'The moment that changes everything. Full film available in the Movies library — free MP4 download included.',
+    tags: ['sintel', 'dragon', 'shorts'],
   },
   {
-    id: 'd-for-bigger-joyrides', source: 'direct', short: true,
-    src: `${GTV}/ForBiggerJoyrides.mp4`, thumbnail: `${GTV_IMG}/ForBiggerJoyrides.jpg`,
-    title: 'For Bigger Joyrides — Buckle Up!',
-    channel: 'Chromecast', category: 'Comedy', duration: '0:15',
-    viewsLabel: '7.9M views', age: '7 years ago', likesLabel: '131K',
-    subscribers: '1.1M subscribers', verified: true,
-    description: 'Fifteen seconds, one joyride, zero boring moments.',
-    tags: ['joyride', 'shorts', 'fun'],
-  },
-  {
-    id: 'd-for-bigger-meltdowns', source: 'direct', short: true,
-    src: `${GTV}/ForBiggerMeltdowns.mp4`, thumbnail: `${GTV_IMG}/ForBiggerMeltdowns.jpg`,
-    title: 'For Bigger Meltdowns — Movie Night Gone Wild',
-    channel: 'Chromecast', category: 'Comedy', duration: '0:15',
-    viewsLabel: '11M views', age: '7 years ago', likesLabel: '188K',
-    subscribers: '1.1M subscribers', verified: true,
-    description: 'When the snacks run out at the best part… everyone loses it. Classic!',
-    tags: ['comedy', 'shorts', 'meltdown'],
-  },
-  {
-    id: 'd-subaru', source: 'direct', short: true,
-    src: `${GTV}/SubaruOutbackOnStreetAndDirt.mp4`, thumbnail: `${GTV_IMG}/SubaruOutbackOnStreetAndDirt.jpg`,
-    title: 'Subaru Outback — Street and Dirt Test Drive',
-    channel: 'Google', category: 'Tech', duration: '0:35',
-    viewsLabel: '3.2M views', age: '8 years ago', likesLabel: '28K',
-    subscribers: '4.8M subscribers', verified: true,
-    description: 'From city streets to muddy trails — the Outback handles both. A quick, satisfying test-drive clip.',
-    tags: ['cars', 'subaru', 'drive'],
+    id: 's-tears-clip', source: 'direct', short: true, startAt: 390,
+    src: `${ARCHIVE}/tears-of-steel_202601/Tears%20of%20Steel.mp4`,
+    thumbnail: `${ARCHIVE}/tears-of-steel_202601/__ia_thumb.jpg`,
+    title: 'Tears of Steel — Robot Attack 🤖 #shorts',
+    channel: 'Blender', category: 'Movies', duration: '0:59',
+    viewsLabel: '11M views', age: '12 years ago', likesLabel: '620K',
+    subscribers: '2.4M subscribers', verified: true,
+    description: 'Amsterdam vs. the machines. Watch the full open movie free in the main library.',
+    tags: ['robots', 'scifi', 'shorts'],
   },
 
-  // ---------- YouTube (official embed) ----------
+  // ---------- YouTube (official embed, all oEmbed-verified) ----------
   {
     id: 'y-python-fcc', source: 'youtube', ytId: 'rfscVS0vtbw', thumbnail: YT_THUMB('rfscVS0vtbw'),
-    title: 'Python Full Course for Beginners — Learn Python in 11 Hours (freeCodeCamp)',
-    channel: 'freeCodeCamp', category: 'Coding', duration: '11:14:00',
-    viewsLabel: '48M views', age: '5 years ago', likesLabel: '1.1M',
+    title: 'Python Full Course for Beginners — Learn Python in 4 Hours (freeCodeCamp)',
+    channel: 'freeCodeCamp', category: 'Coding', duration: '4:26:52',
+    viewsLabel: '49M views', age: '8 years ago', likesLabel: '1.1M',
     subscribers: '9.2M subscribers', verified: true,
     description: 'Learn Python from scratch: variables, loops, functions, data structures, OOP and projects.\n\nTip: use SubhuTube\'s miniplayer + background play to keep learning while you browse.',
     tags: ['python', 'coding', 'programming', 'study'],
@@ -149,12 +143,12 @@ export const CATALOG = [
     tags: ['javascript', 'webdev', 'coding'],
   },
   {
-    id: 'y-react-fcc', source: 'youtube', ytId: 'Ke90Tje7Od0', thumbnail: YT_THUMB('Ke90Tje7Od0'),
-    title: 'Learn React — Beginner to Advanced in One Video (2024)',
-    channel: 'freeCodeCamp', category: 'Coding', duration: '2:15:16',
-    viewsLabel: '2.8M views', age: '2 years ago', likesLabel: '88K',
+    id: 'y-react-fcc', source: 'youtube', ytId: 'Bvwq_S0n2pk', thumbnail: YT_THUMB('Bvwq_S0n2pk'),
+    title: 'Full Stack React Developer Course with Appwrite (freeCodeCamp)',
+    channel: 'freeCodeCamp', category: 'Coding', duration: '12:40:10',
+    viewsLabel: '410K views', age: '3 years ago', likesLabel: '10.5K',
     subscribers: '9.2M subscribers', verified: true,
-    description: 'Components, hooks, state, props and deployment — everything you need to ship your first React app. (This very app is built with React!)',
+    description: 'React hooks, router, Context API, Redux Toolkit, Tailwind and a full-stack Appwrite project — the complete course by Hitesh Choudhary.\n\n(This very app is built with React!)',
     tags: ['react', 'frontend', 'coding'],
   },
   {
@@ -214,7 +208,7 @@ export const CATALOG = [
   {
     id: 'y-yt-devs', source: 'youtube', ytId: 'M7lc1UVf-VE', thumbnail: YT_THUMB('M7lc1UVf-VE'),
     title: 'YouTube Developers Live — Embedded Web Player Customization',
-    channel: 'YouTube Developers', category: 'Tech', duration: '12:04',
+    channel: 'Google for Developers', category: 'Tech', duration: '12:04',
     viewsLabel: '210K views', age: '9 years ago', likesLabel: '3.1K',
     subscribers: '380K subscribers', verified: true,
     description: 'How the official YouTube embed player works — the same player SubhuTube uses for YouTube videos.',

@@ -1602,3 +1602,141 @@ a { color: #6bb8ff; }
   .watch-title { font-size: 18.5px; }
   .dropdown { right: -6px; }
 }
+
+/* ============ player reliability (facades, errors, verify) ============ */
+.direct-wrap { position: relative; width: 100%; }
+.short-frame .direct-wrap { height: 100%; }
+.mini-screen .direct-wrap { height: 100%; }
+.watch-box:fullscreen .direct-wrap { height: 100%; }
+.watch-box:fullscreen .player-video { height: 100%; }
+.short-frame .player-video { height: 100%; aspect-ratio: auto; object-fit: cover; }
+.audio-bar .direct-wrap {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none;
+}
+
+.unmute-badge {
+  position: absolute;
+  left: 12px; bottom: 54px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(10, 10, 10, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 9px 15px;
+  border-radius: 22px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+  transition: background 0.15s, transform 0.12s;
+}
+.unmute-badge:hover { background: var(--grad); transform: translateY(-1px); }
+
+.player-error {
+  aspect-ratio: 16 / 9;
+  background: #141414;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: #ff8296;
+}
+.player-error strong { color: var(--text); font-size: 17px; }
+.player-error span { color: var(--dim); font-size: 13.5px; line-height: 1.55; max-width: 430px; }
+.player-error .btn-row.center { justify-content: center; margin-top: 4px; }
+
+.yt-facade {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  overflow: hidden;
+  text-align: left;
+}
+.yt-facade img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.yt-facade-shade {
+  position: absolute; inset: 0;
+  background: linear-gradient(transparent 52%, rgba(0, 0, 0, 0.78));
+}
+.yt-facade-play {
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 78px; height: 78px;
+  border-radius: 50%;
+  background: var(--grad);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 4px;
+  box-shadow: 0 14px 38px rgba(255, 0, 51, 0.5);
+  transition: transform 0.16s;
+}
+.yt-facade:hover .yt-facade-play { transform: translate(-50%, -50%) scale(1.09); }
+.yt-facade-title {
+  position: absolute;
+  left: 18px; bottom: 46px;
+  max-width: 82%;
+  color: #fff;
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+}
+.yt-facade-hint {
+  position: absolute;
+  left: 18px; bottom: 18px;
+  color: #ffb199;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.mini-screen .yt-facade { height: 100%; aspect-ratio: auto; }
+.mini-screen .yt-facade-play { width: 52px; height: 52px; }
+.mini-screen .yt-facade-title, .mini-screen .yt-facade-hint { display: none; }
+
+.short-yt-crop { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.short-yt-crop iframe {
+  position: absolute;
+  top: 0; left: 50%;
+  transform: translateX(-50%);
+  width: 316%; height: 100%;
+  border: 0;
+}
+.short-poster { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* playback verification */
+.verify-summary { color: #7ee2a0; font-weight: 700; font-size: 14.5px; }
+.verify-list { display: flex; flex-direction: column; gap: 8px; }
+.verify-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: #141414;
+  border: 1px solid var(--border);
+  border-left: 3px solid #2ea043;
+  border-radius: 10px;
+  padding: 10px 13px;
+}
+.verify-row.fail { border-left-color: #e03131; }
+.verify-badge {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(46, 160, 67, 0.15);
+  color: #7ee2a0;
+  margin-top: 1px;
+}
+.verify-row.fail .verify-badge { background: rgba(224, 49, 49, 0.15); color: #ff8296; }
+.verify-text { min-width: 0; }
+.verify-text strong { display: block; font-size: 13.5px; margin-bottom: 2px; }
+.verify-text span { color: var(--dim); font-size: 12.5px; line-height: 1.5; }
