@@ -39,7 +39,28 @@ jobs:
         run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
+          if [ ${PIPESTATUS[0]} -ne 0 ]; then
+            echo "Gradle build failed (exit ${PIPESTATUS[0]})"
+            exit 1
+          fi
+
+      - name: Surface compile errors
+        if: failure()
+        run: |
+          grep -E "^e: |error:|FAILURE:|What went wrong" build.log | head -60 | while IFS= read -r line; do echo "::error::$line"; done
+          echo "----- last 40 lines of build.log -----"
+          tail -40 build.log
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
