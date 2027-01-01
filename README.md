@@ -28,6 +28,11 @@ Requires JDK 17 and Android SDK 34.
 
 GitHub Actions (`.github/workflows/android-ci.yml`) builds the debug APK on every push and uploads it as the `SubhuTube-debug` artifact.
 
+## App updates (in-app)
+
+Every version bump on `main` auto-publishes a GitHub Release with the APK attached. The app checks Releases on launch (and via **Settings → Check for updates**), downloads newer builds in-app with progress, and opens the system installer — no more manual GitHub downloads after v1.0.1.
+
+
 ## Tech
 
 - Kotlin 2.0.20, Jetpack Compose (BOM 2024.09.00), Material 3

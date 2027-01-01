@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -69,3 +69,21 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      # Publishes/updates the GitHub Release for the version in build.gradle.kts
+      # (main pushes only). The in-app updater reads releases/latest, so bumping
+      # versionName/versionCode is all it takes to ship an auto-update.
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | sed -E 's/.*"([^"]+)"/\1/')
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "$APK" --clobber
+            echo "Updated release v$VERSION asset"
+          else
+            gh release create "v$VERSION" "$APK" --title "SubhuTube v$VERSION" --notes "SubhuTube Android v$VERSION. Install the APK below, or update from inside the app via Settings > Check for updates. Built from commit ${{ github.sha }}."
+            echo "Created release v$VERSION"
+          fi
