@@ -190,5 +190,28 @@ class Store(context: Context) {
     fun getBool(key: String, def: Boolean): Boolean = prefs.getBoolean(key, def)
     fun putBool(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 
+    // ---------- watch progress (videoId -> fraction 0f..1f, for card progress bars) ----------
+    fun getProgress(): Map<String, Float> {
+        val raw = prefs.getString("progress", null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val out = mutableMapOf<String, Float>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                out[k] = obj.optDouble(k, 0.0).toFloat()
+            }
+            out
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun putProgress(map: Map<String, Float>) {
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v.toDouble()) }
+        prefs.edit().putString("progress", obj.toString()).apply()
+    }
+
     fun clearAll() = prefs.edit().clear().apply()
 }

@@ -1,13 +1,26 @@
 package com.subhadip.subhutube.ui
 
+import android.content.Intent
+import android.graphics.Matrix
 import android.net.Uri
+import android.view.TextureView
+import android.view.View
 import android.webkit.WebView
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,16 +35,27 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +65,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,9 +78,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import kotlinx.coroutines.delay
 import androidx.media3.session.MediaController
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import com.subhadip.subhutube.data.VideoItem
 
 val PremiumBrush = Brush.linearGradient(listOf(Color(0xFFFF0033), Color(0xFFFF6A00)))
@@ -158,6 +185,15 @@ fun VideoCard(
             Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) { DurationBadge(video) }
             if (video.isDirect) {
                 Box(Modifier.align(Alignment.BottomStart).padding(8.dp)) { DirectBadge() }
+            }
+            val progress = state.watchProgress[video.id] ?: 0f
+            if (progress > 0.02f && progress < 0.98f) {
+                Box(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                        .height(3.dp).background(Color(0xFF3F3F3F))
+                ) {
+                    Box(Modifier.fillMaxWidth(progress).fillMaxSize().background(Color(0xFFFF0033)))
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
@@ -303,30 +339,127 @@ fun EmptyState(
     }
 }
 
-/** ExoPlayer surface via the shared MediaController (works in watch, miniplayer, shorts). */
+/**
+ * Tracks which TextureView the shared player is currently bound to, so that
+ * disposing an old host (watch page) never unbinds the new one (miniplayer).
+ */
+object ActiveVideoSurface {
+    @Volatile var textureView: TextureView? = null
+
+    fun bind(player: Player, view: TextureView) {
+        textureView = view
+        player.setVideoTextureView(view)
+    }
+
+    fun unbind(player: Player, view: TextureView) {
+        if (textureView === view) {
+            player.clearVideoTextureView(view)
+            textureView = null
+        }
+    }
+}
+
+/** Letterbox-fit (or centre-crop when [fillCrop]) the video into the TextureView via a transform matrix. */
+private fun applyTextureTransform(view: TextureView, video: VideoSize, fillCrop: Boolean) {
+    val w = view.width.toFloat()
+    val h = view.height.toFloat()
+    val vw = video.width * video.pixelWidthHeightRatio
+    val vh = video.height.toFloat()
+    val matrix = Matrix()
+    if (w > 0f && h > 0f && vw > 0f && vh > 0f) {
+        val viewAspect = w / h
+        val videoAspect = vw / vh
+        if (fillCrop) {
+            if (videoAspect > viewAspect) {
+                val scale = videoAspect / viewAspect
+                matrix.postScale(scale, 1f)
+                matrix.postTranslate(-(scale - 1f) / 2f, 0f)
+            } else {
+                val scale = viewAspect / videoAspect
+                matrix.postScale(1f, scale)
+                matrix.postTranslate(0f, -(scale - 1f) / 2f)
+            }
+        } else {
+            if (videoAspect > viewAspect) {
+                val scale = viewAspect / videoAspect
+                matrix.postScale(1f, scale)
+                matrix.postTranslate(0f, (1f - scale) / 2f)
+            } else {
+                val scale = videoAspect / viewAspect
+                matrix.postScale(scale, 1f)
+                matrix.postTranslate((1f - scale) / 2f, 0f)
+            }
+        }
+    }
+    view.setTransform(matrix)
+}
+
+/**
+ * Direct-video surface via TextureView (not SurfaceView).
+ *
+ * This is the fix for "audio plays but the picture is black": a SurfaceView
+ * inside a scrolling list loses its surface when the item is recycled, while
+ * a TextureView keeps rendering through scrolls, miniplayer moves and PiP.
+ * Works in watch, miniplayer and shorts off the shared MediaController.
+ */
 @Composable
 fun PlayerHost(
     player: Player?,
     modifier: Modifier = Modifier,
-    useController: Boolean = true,
-    resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT
+    fillCrop: Boolean = false
 ) {
-    AndroidView(
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                this.player = player
-                this.useController = useController
-                this.resizeMode = resizeMode
-                setShutterBackgroundColor(android.graphics.Color.BLACK)
+    val context = LocalContext.current
+    val textureView = remember { TextureView(context) }
+    var videoSize by remember { mutableStateOf(VideoSize.UNKNOWN) }
+    val latestSize by rememberUpdatedState(videoSize)
+    val latestFillCrop by rememberUpdatedState(fillCrop)
+
+    DisposableEffect(player) {
+        val pl = player
+        if (pl != null) {
+            ActiveVideoSurface.bind(pl, textureView)
+            val listener = object : Player.Listener {
+                override fun onVideoSizeChanged(vs: VideoSize) {
+                    videoSize = vs
+                }
             }
-        },
-        update = { pv ->
-            pv.player = player
-            pv.useController = useController
-            pv.resizeMode = resizeMode
-        },
-        modifier = modifier
+            pl.addListener(listener)
+            onDispose {
+                pl.removeListener(listener)
+                ActiveVideoSurface.unbind(pl, textureView)
+            }
+        } else {
+            onDispose { }
+        }
+    }
+
+    DisposableEffect(textureView) {
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            applyTextureTransform(textureView, latestSize, latestFillCrop)
+        }
+        textureView.addOnLayoutChangeListener(listener)
+        onDispose { textureView.removeOnLayoutChangeListener(listener) }
+    }
+
+    LaunchedEffect(videoSize, fillCrop) {
+        if (videoSize.width > 0 && videoSize.height > 0) {
+            textureView.post { applyTextureTransform(textureView, videoSize, fillCrop) }
+        }
+    }
+
+    AndroidView(
+        factory = { textureView },
+        modifier = modifier.background(Color.Black)
     )
+}
+
+fun formatWatchTime(ms: Long): String {
+    if (ms <= 0) return "0:00"
+    val totalSec = ms / 1000
+    val hours = totalSec / 3600
+    val mins = (totalSec % 3600) / 60
+    val secs = totalSec % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, mins, secs) else "%d:%02d".format(mins, secs)
 }
 
 fun ytHtml(ytId: String, portrait: Boolean, muted: Boolean): String {
@@ -365,7 +498,9 @@ fun YtPlayer(
     muted: Boolean = false,
     autoStart: Boolean = false
 ) {
+    val context = LocalContext.current
     var started by remember(video.id, portrait) { mutableStateOf(autoStart) }
+    var loadFailed by remember(video.id, portrait) { mutableStateOf(false) }
     Box(modifier.background(Color.Black)) {
         if (!started) {
             val thumb = "https://i.ytimg.com/vi/${video.ytId}/maxresdefault.jpg"
@@ -387,15 +522,49 @@ fun YtPlayer(
                     Text("Tap to play — with sound", color = Color(0xFFFFB199), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
                 }
             }
+        } else if (loadFailed) {
+            Column(
+                Modifier.fillMaxSize().background(Color(0xFF101010)).padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text("Couldn't load the YouTube player", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("Check your connection and try again.", color = DimColor, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = { loadFailed = false; started = false }) { Text("Retry") }
+                    Button(
+                        onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=${video.ytId}")))
+                            } catch (e: Exception) {
+                                loadFailed = false
+                            }
+                        },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Panel2Color, contentColor = Color.White)
+                    ) { Text("Open in YouTube") }
+                }
+            }
         } else {
             val html = remember(video.id, portrait, muted) { ytHtml(video.ytId, portrait, muted) }
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        // Hardware acceleration + opaque black background: prevents
+                        // the classic "black video, audible sound" WebView failure.
+                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                        setBackgroundColor(android.graphics.Color.BLACK)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
-                        webViewClient = WebViewClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun onReceivedError(
+                                view: WebView,
+                                request: WebResourceRequest,
+                                error: WebResourceError
+                            ) {
+                                if (request.isForMainFrame) loadFailed = true
+                            }
+                        }
                         loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
                     }
                 },
@@ -434,6 +603,248 @@ fun playDirectItem(controller: MediaController, video: VideoItem, startPosMs: Lo
     controller.prepare()
     controller.play()
 }
+
+// ---------------- YouTube-style controls for direct videos ----------------
+
+@Composable
+private fun SeekBar(
+    positionMs: Long,
+    bufferedMs: Long,
+    durationMs: Long,
+    onScrubbingChange: (Boolean) -> Unit,
+    onSeek: (Long) -> Unit,
+    slim: Boolean = false
+) {
+    var scrubMs by remember { mutableStateOf<Long?>(null) }
+    val shownMs = scrubMs ?: positionMs
+    val fraction = if (durationMs > 0) (shownMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val bufferedFraction = if (durationMs > 0) (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val containerWidth = maxWidth
+        var barModifier = Modifier.fillMaxWidth().height(if (slim) 3.dp else 30.dp)
+        if (!slim) {
+            barModifier = barModifier.pointerInput(durationMs) {
+                detectTapGestures { tap ->
+                    if (durationMs > 0 && size.width > 0) {
+                        val f = (tap.x / size.width).coerceIn(0f, 1f)
+                        onSeek((f * durationMs).toLong())
+                    }
+                }
+            }.pointerInput(durationMs) {
+                detectDragGestures(
+                    onDragStart = { start ->
+                        if (durationMs > 0 && size.width > 0) {
+                            val f = (start.x / size.width).coerceIn(0f, 1f)
+                            scrubMs = (f * durationMs).toLong()
+                            onScrubbingChange(true)
+                        }
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        if (durationMs > 0 && size.width > 0) {
+                            val f = (change.position.x / size.width).coerceIn(0f, 1f)
+                            scrubMs = (f * durationMs).toLong()
+                        }
+                    },
+                    onDragEnd = {
+                        scrubMs?.let(onSeek)
+                        scrubMs = null
+                        onScrubbingChange(false)
+                    },
+                    onDragCancel = {
+                        scrubMs = null
+                        onScrubbingChange(false)
+                    }
+                )
+            }
+        }
+        Canvas(barModifier) {
+            val centerY = size.height / 2f
+            val trackStroke = 3.dp.toPx()
+            drawLine(Color(0x40FFFFFF), Offset(0f, centerY), Offset(size.width, centerY), strokeWidth = trackStroke)
+            if (bufferedFraction > 0f) {
+                drawLine(Color(0x80FFFFFF), Offset(0f, centerY), Offset(size.width * bufferedFraction, centerY), strokeWidth = trackStroke)
+            }
+            if (fraction > 0f) {
+                drawLine(Color(0xFFFF0033), Offset(0f, centerY), Offset(size.width * fraction, centerY), strokeWidth = if (slim) trackStroke else 4.dp.toPx())
+            }
+            if (!slim) {
+                drawCircle(Color.White, radius = 6.dp.toPx(), center = Offset(size.width * fraction, centerY))
+            }
+        }
+        if (!slim && scrubMs != null) {
+            val bubbleX = (containerWidth * fraction - 26.dp).coerceIn(0.dp, (containerWidth - 64.dp).coerceAtLeast(0.dp))
+            Box(
+                Modifier.offset(x = bubbleX, y = (-32).dp)
+                    .clip(RoundedCornerShape(9.dp)).background(Color(0xCC000000))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(formatWatchTime(shownMs), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/**
+ * YouTube-style playback controls over the TextureView surface:
+ * tap toggles chrome (auto-hides while playing), double-tap left/right
+ * seeks 10s, scrubbable progress bar with buffered indicator, PiP,
+ * next and fullscreen actions. The thin progress line stays when hidden.
+ */
+@Composable
+fun DirectVideoControls(
+    player: Player?,
+    isFullscreen: Boolean,
+    onFullscreenToggle: () -> Unit,
+    onPip: (() -> Unit)?,
+    onNext: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val p = player ?: return
+    var playing by remember(p) { mutableStateOf(false) }
+    var buffering by remember(p) { mutableStateOf(false) }
+    var positionMs by remember(p) { mutableStateOf(0L) }
+    var durationMs by remember(p) { mutableStateOf(0L) }
+    var bufferedMs by remember(p) { mutableStateOf(0L) }
+    var controlsVisible by remember(p) { mutableStateOf(true) }
+    var scrubbing by remember(p) { mutableStateOf(false) }
+    var seekHint by remember(p) { mutableStateOf<Int?>(null) }
+    var seekToken by remember(p) { mutableStateOf(0L) }
+
+    LaunchedEffect(p) {
+        while (true) {
+            playing = p.isPlaying
+            buffering = p.playbackState == Player.STATE_BUFFERING
+            positionMs = p.currentPosition.coerceAtLeast(0)
+            durationMs = if (p.duration > 0) p.duration else 0
+            bufferedMs = p.bufferedPosition.coerceAtLeast(0)
+            delay(200)
+        }
+    }
+
+    LaunchedEffect(playing, controlsVisible, scrubbing) {
+        if (playing && controlsVisible && !scrubbing) {
+            delay(2600)
+            controlsVisible = false
+        }
+    }
+
+    LaunchedEffect(seekToken) {
+        if (seekToken > 0) {
+            delay(650)
+            seekHint = null
+        }
+    }
+
+    fun togglePlay() {
+        if (p.isPlaying) p.pause() else p.play()
+    }
+
+    Box(modifier) {
+        // tap / double-tap layer
+        Box(
+            Modifier.fillMaxSize().pointerInput(p) {
+                detectTapGestures(
+                    onTap = { controlsVisible = !controlsVisible },
+                    onDoubleTap = { offset ->
+                        val delta = if (offset.x < size.width / 2f) -10_000L else 10_000L
+                        val maxPos = if (p.duration > 0) p.duration else Long.MAX_VALUE
+                        val target = (p.currentPosition + delta).coerceIn(0, maxPos)
+                        p.seekTo(target)
+                        positionMs = target
+                        seekHint = if (delta < 0) -1 else 1
+                        seekToken = System.currentTimeMillis()
+                        controlsVisible = true
+                    }
+                )
+            }
+        )
+
+        if (buffering) {
+            CircularProgressIndicator(
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center).size(52.dp)
+            )
+        } else if (!playing) {
+            IconButton(
+                onClick = { togglePlay() },
+                modifier = Modifier.align(Alignment.Center).size(68.dp)
+                    .clip(CircleShape).background(Color(0x99000000))
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(38.dp))
+            }
+        }
+
+        val hint = seekHint
+        if (hint != null) {
+            Box(
+                Modifier.align(if (hint < 0) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 34.dp)
+                    .clip(RoundedCornerShape(24.dp)).background(Color(0xAA000000))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (hint < 0) Icons.Filled.FastRewind else Icons.Filled.FastForward,
+                        contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)
+                    )
+                    Text(" 10s", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            if (controlsVisible || scrubbing) {
+                SeekBar(
+                    positionMs = positionMs,
+                    bufferedMs = bufferedMs,
+                    durationMs = durationMs,
+                    onScrubbingChange = { scrubbing = it },
+                    onSeek = { target -> p.seekTo(target); positionMs = target }
+                )
+                Row(
+                    Modifier.fillMaxWidth().background(Color(0xB3000000))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "${formatWatchTime(positionMs)} / ${formatWatchTime(durationMs)}",
+                        color = Color.White, fontSize = 12.5.sp,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (onNext != null) {
+                        IconButton(onClick = onNext) {
+                            Icon(Icons.Filled.SkipNext, contentDescription = "Next video", tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                    if (onPip != null) {
+                        IconButton(onClick = onPip) {
+                            Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "Picture in picture", tint = Color.White, modifier = Modifier.size(21.dp))
+                        }
+                    }
+                    IconButton(onClick = onFullscreenToggle) {
+                        Icon(
+                            if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                            contentDescription = "Fullscreen", tint = Color.White, modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+            } else {
+                SeekBar(
+                    positionMs = positionMs,
+                    bufferedMs = bufferedMs,
+                    durationMs = durationMs,
+                    onScrubbingChange = {},
+                    onSeek = {},
+                    slim = true
+                )
+            }
+        }
+    }
+}
+
 
 @Composable
 fun SectionTitle(title: String, modifier: Modifier = Modifier) {
