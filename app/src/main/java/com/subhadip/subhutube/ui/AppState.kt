@@ -38,6 +38,8 @@ class AppState(val store: Store) {
         private set
     var apiVideos by mutableStateOf<List<VideoItem>>(emptyList())
     var commentsVersion by mutableIntStateOf(0)
+    var watchProgress by mutableStateOf(store.getProgress())
+        private set
 
     var premium by mutableStateOf(store.getBool("premium", true))
     var autoplay by mutableStateOf(store.getBool("autoplay", true))
@@ -126,6 +128,22 @@ class AppState(val store: Store) {
         store.putDownloads(downloads)
     }
 
+    // ---------- watch progress ----------
+    fun updateProgress(id: String, fraction: Float) {
+        val f = fraction.coerceIn(0f, 1f)
+        if (f < 0.02f) {
+            if (watchProgress.containsKey(id)) {
+                watchProgress = watchProgress - id
+                store.putProgress(watchProgress)
+            }
+            return
+        }
+        val prev = watchProgress[id] ?: 0f
+        if (kotlin.math.abs(prev - f) < 0.01f) return
+        watchProgress = watchProgress + (id to f)
+        store.putProgress(watchProgress)
+    }
+
     // ---------- custom videos ----------
     fun addCustomVideo(v: VideoItem) {
         customVideos = listOf(v) + customVideos
@@ -182,6 +200,7 @@ class AppState(val store: Store) {
         subscriptions = emptyList()
         hidden = emptyList()
         downloads = emptyList()
+        watchProgress = emptyMap()
         customVideos = emptyList()
         apiVideos = emptyList()
         profileName = "Subhadip"

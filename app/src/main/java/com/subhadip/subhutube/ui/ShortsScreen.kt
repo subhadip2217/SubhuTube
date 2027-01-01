@@ -3,6 +3,7 @@ package com.subhadip.subhutube.ui
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.session.MediaController
-import androidx.media3.ui.AspectRatioFrameLayout
 import com.subhadip.subhutube.data.LinkParser
 import com.subhadip.subhutube.data.VideoItem
 
@@ -124,14 +124,19 @@ fun ShortsScreen(
                     .fillMaxSize()
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xFF111111))
+                    .clickable(enabled = v.isDirect && active) {
+                        val c = controller
+                        if (c != null) {
+                            if (c.isPlaying) c.pause() else c.play()
+                        }
+                    }
             ) {
                 // ---- media ----
                 if (v.isDirect) {
                     PlayerHost(
                         player = if (active) controller else null,
                         modifier = Modifier.fillMaxSize(),
-                        useController = false,
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                        fillCrop = true
                     )
                 } else {
                     if (active) {

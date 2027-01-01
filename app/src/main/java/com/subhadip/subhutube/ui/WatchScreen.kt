@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.RotateRight
@@ -61,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -87,6 +89,12 @@ private fun ToolPill(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Watch page, modelled on the original YouTube app:
+ * the player is pinned at the top and never recycled while the details,
+ * comments and Up Next scroll underneath it. Fullscreen fills the screen.
+ * Back collapses to the miniplayer (or exits fullscreen first).
+ */
 @Composable
 fun WatchScreen(
     state: AppState,
@@ -108,10 +116,29 @@ fun WatchScreen(
     var commentText by remember(video.id) { mutableStateOf("") }
     var commentFocused by remember(video.id) { mutableStateOf(false) }
     var likedComments by remember(video.id) { mutableStateOf<Set<String>>(emptySet()) }
+    var fullscreen by remember(video.id) { mutableStateOf(false) }
 
     val toast: (String) -> Unit = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
 
-    BackHandler { onMiniplayer() }
+    fun setFullscreen(value: Boolean) {
+        fullscreen = value
+        val act = context as? Activity ?: return
+        act.requestedOrientation = if (value) {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+    }
+
+    BackHandler(enabled = fullscreen) { setFullscreen(false) }
+    BackHandler(enabled = !fullscreen) { onMiniplayer() }
+
+    // Never leave the phone stuck in landscape when leaving the watch page.
+    DisposableEffect(video.id) {
+        onDispose {
+            (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
 
     DisposableEffect(controller, video.id) {
         val c = controller
@@ -129,15 +156,6 @@ fun WatchScreen(
             onDispose { c.removeListener(listener) }
         } else {
             onDispose { }
-        }
-    }
-
-    fun toggleFullscreen() {
-        val act = context as? Activity ?: return
-        act.requestedOrientation = if (act.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
     }
 
@@ -161,296 +179,314 @@ fun WatchScreen(
     }
     val myComments = state.commentsFor(video.id)
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 40.dp)
-    ) {
-        // ---------------- Player ----------------
-        item {
-            Box(
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
-            ) {
-                if (video.isDirect) {
-                    PlayerHost(player = controller, modifier = Modifier.fillMaxSize(), useController = true)
-                    if (controller == null) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                CircularProgressIndicator(color = RedColor)
-                                Text("Connecting player…", color = DimColor, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-                            }
+    Column(Modifier.fillMaxSize().background(BgColor)) {
+        // ---------------- Sticky player (fixed, never recycled) ----------------
+        Box(
+            (if (fullscreen) Modifier.fillMaxSize()
+            else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                .background(Color.Black)
+        ) {
+            if (video.isDirect) {
+                PlayerHost(player = controller, modifier = Modifier.fillMaxSize())
+                if (controller == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = RedColor)
+                            Text("Connecting player…", color = DimColor, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
                         }
-                    } else if (playerError != null) {
-                        Column(
-                            Modifier.fillMaxSize().background(Color(0xEE101010)).padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Text("This video file didn't respond", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text(playerError ?: "", color = DimColor, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(onClick = { playerError = null; onRetryPlay() }) { Text("Retry") }
-                                Button(
-                                    onClick = {
-                                        try {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(video.src)))
-                                        } catch (e: Exception) {
-                                            toast("No app can open this file link")
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Panel2Color, contentColor = Color.White)
-                                ) { Text("Open file") }
-                            }
+                    }
+                } else if (playerError != null) {
+                    Column(
+                        Modifier.fillMaxSize().background(Color(0xEE101010)).padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text("This video file didn't respond", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(playerError ?: "", color = DimColor, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { playerError = null; onRetryPlay() }) { Text("Retry") }
+                            Button(
+                                onClick = {
+                                    try {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(video.src)))
+                                    } catch (e: Exception) {
+                                        toast("No app can open this file link")
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Panel2Color, contentColor = Color.White)
+                            ) { Text("Open file") }
                         }
                     }
                 } else {
-                    YtPlayer(video = video, modifier = Modifier.fillMaxSize())
+                    DirectVideoControls(
+                        player = controller,
+                        isFullscreen = fullscreen,
+                        onFullscreenToggle = { setFullscreen(!fullscreen) },
+                        onPip = { onPip() },
+                        onNext = if (upNext.isNotEmpty()) ({ onOpen(upNext.first()) }) else null,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
+            } else {
+                YtPlayer(video = video, modifier = Modifier.fillMaxSize())
             }
         }
 
-        // ---------------- Player toolbar ----------------
-        item {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+        if (!fullscreen) {
+            LazyColumn(
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 40.dp)
             ) {
-                if (video.isDirect) {
-                    ToolPill(Icons.Filled.PictureInPictureAlt, "PiP") { onPip() }
-                    ToolPill(Icons.Filled.Headphones, "Background") { onBackground() }
-                    ToolPill(Icons.Filled.RotateRight, "${speed}× speed") { cycleSpeed() }
-                }
-                ToolPill(Icons.Filled.Star, "Miniplayer") { onMiniplayer() }
-                if (!video.isDirect) {
-                    ToolPill(Icons.Filled.OpenInNew, "YouTube") {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=${video.ytId}")))
-                        } catch (e: Exception) {
-                            toast("No browser found")
-                        }
-                    }
-                }
-                ToolPill(Icons.Filled.Fullscreen, "Fullscreen") { toggleFullscreen() }
-                Spacer(Modifier.width(8.dp))
-                Row(
-                    Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0x1AFFCF5C)).padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.Star, contentDescription = null, tint = GoldColor, modifier = Modifier.size(13.dp))
-                    Text(" Premium • No ad slots", color = GoldColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        // ---------------- Title + channel + actions ----------------
-        item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
-                Text(video.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
-
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ChannelAvatar(video.channel, 44)
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(video.channel, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            if (video.verified) {
-                                Icon(Icons.Filled.Verified, contentDescription = "Verified", tint = DimColor, modifier = Modifier.size(14.dp).padding(start = 4.dp))
-                            }
-                        }
-                        Text(video.subscribers.ifBlank { "YouTube channel" }, color = DimColor, fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = {
-                            state.toggleSubscribe(video.channel)
-                            toast(if (subscribed) "Unsubscribed from ${video.channel}" else "Subscribed to ${video.channel}")
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (subscribed) Panel2Color else Color.White,
-                            contentColor = if (subscribed) Color.White else Color.Black
-                        ),
-                        shape = RoundedCornerShape(20.dp)
-                    ) {
-                        Text(if (subscribed) "Subscribed" else "Subscribe", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                }
-
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                // ---------------- Player toolbar ----------------
+                item {
                     Row(
-                        Modifier.clip(RoundedCornerShape(20.dp)).background(Panel2Color),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { state.toggleLike(video.id) }) {
-                            Icon(
-                                Icons.Filled.ThumbUp, contentDescription = "Like",
-                                tint = if (isLiked) Color(0xFFFF3355) else Color.White, modifier = Modifier.size(19.dp)
-                            )
+                        if (video.isDirect) {
+                            ToolPill(Icons.Filled.PictureInPictureAlt, "PiP") { onPip() }
+                            ToolPill(Icons.Filled.Headphones, "Background") { onBackground() }
+                            ToolPill(Icons.Filled.RotateRight, "${speed}× speed") { cycleSpeed() }
                         }
-                        Text(video.likesLabel, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(20.dp).background(Color(0xFF4D4D4D)))
-                        IconButton(onClick = { state.toggleDislike(video.id) }) {
-                            Icon(
-                                Icons.Filled.ThumbDown, contentDescription = "Dislike",
-                                tint = if (isDisliked) Color(0xFFFF3355) else Color.White, modifier = Modifier.size(19.dp)
-                            )
-                        }
-                    }
-                    ToolPill(Icons.Filled.Share, "Share") { onShare(video) }
-                    ToolPill(Icons.Filled.Download, if (video.isDirect) "Download MP4" else "Download") { onDownload(video) }
-                    ToolPill(Icons.Filled.Bookmark, if (inLater) "Saved" else "Save") {
-                        state.toggleWatchLater(video.id)
-                        toast(if (inLater) "Removed from Watch Later" else "Saved to Watch Later")
-                    }
-                    if (upNext.isNotEmpty()) {
-                        ToolPill(Icons.Filled.SkipNext, "Next") { onOpen(upNext.first()) }
-                    }
-                }
-
-                // Description
-                Surface(
-                    color = Panel2Color,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp).clickable { if (!descOpen) descOpen = true }
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(video.viewsLabel, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text(video.age, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            video.tags.take(3).forEach { t ->
-                                Text("#$t", color = Color(0xFF9FD0FF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        ToolPill(Icons.Filled.Star, "Miniplayer") { onMiniplayer() }
+                        if (!video.isDirect) {
+                            ToolPill(Icons.Filled.OpenInNew, "YouTube") {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=${video.ytId}")))
+                                } catch (e: Exception) {
+                                    toast("No browser found")
+                                }
                             }
                         }
-                        Text(
-                            video.description,
-                            color = Color(0xFFF1F1F1),
-                            fontSize = 13.5.sp,
-                            lineHeight = 20.sp,
-                            maxLines = if (descOpen) Int.MAX_VALUE else 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 7.dp)
-                        )
-                        if (video.isDirect && descOpen) {
-                            Text(
-                                "⬇ Openly-licensed MP4 — use Download MP4 above for a free offline copy on this device.",
-                                color = Color(0xFFFFB199), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
-                            )
-                        }
+                        ToolPill(Icons.Filled.Fullscreen, "Fullscreen") { setFullscreen(true) }
+                        Spacer(Modifier.width(8.dp))
                         Row(
-                            Modifier.padding(top = 6.dp).clickable { descOpen = !descOpen },
+                            Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0x1AFFCF5C)).padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(if (descOpen) "Show less" else "…more", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Icon(
-                                Icons.Filled.ExpandMore, contentDescription = null, tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Icon(Icons.Filled.Star, contentDescription = null, tint = GoldColor, modifier = Modifier.size(13.dp))
+                            Text(" Premium • No ad slots", color = GoldColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-            }
-        }
 
-        // ---------------- Comments ----------------
-        item {
-            Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 24.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${myComments.size + seeds.size + 128} Comments", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                    ChannelAvatar(state.profileName, 38)
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        OutlinedTextField(
-                            value = commentText,
-                            onValueChange = { commentText = it },
-                            placeholder = { Text("Add a comment…") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        if (commentFocused || commentText.isNotEmpty()) {
-                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
-                                TextButton(onClick = { commentText = ""; commentFocused = false }) { Text("Cancel") }
-                                Button(
-                                    onClick = {
-                                        if (commentText.isNotBlank()) {
-                                            state.addComment(video.id, commentText)
-                                            commentText = ""
-                                            commentFocused = false
-                                            toast("Comment posted")
-                                        }
-                                    },
-                                    enabled = commentText.isNotBlank()
-                                ) { Text("Comment") }
+                // ---------------- Title + channel + actions ----------------
+                item {
+                    Column(Modifier.padding(horizontal = 14.dp)) {
+                        Text(video.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
+
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ChannelAvatar(video.channel, 44)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(video.channel, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                    if (video.verified) {
+                                        Icon(Icons.Filled.Verified, contentDescription = "Verified", tint = DimColor, modifier = Modifier.size(14.dp).padding(start = 4.dp))
+                                    }
+                                }
+                                Text(video.subscribers.ifBlank { "YouTube channel" }, color = DimColor, fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    state.toggleSubscribe(video.channel)
+                                    toast(if (subscribed) "Unsubscribed from ${video.channel}" else "Subscribed to ${video.channel}")
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (subscribed) Panel2Color else Color.White,
+                                    contentColor = if (subscribed) Color.White else Color.Black
+                                ),
+                                shape = RoundedCornerShape(20.dp)
+                            ) {
+                                if (subscribed) {
+                                    Icon(Icons.Filled.Notifications, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" Subscribed", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                } else {
+                                    Text("Subscribe", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                            }
+                        }
+
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                Modifier.clip(RoundedCornerShape(20.dp)).background(Panel2Color),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(onClick = { state.toggleLike(video.id) }) {
+                                    Icon(
+                                        Icons.Filled.ThumbUp, contentDescription = "Like",
+                                        tint = if (isLiked) Color(0xFFFF3355) else Color.White, modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                Text(video.likesLabel, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(20.dp).background(Color(0xFF4D4D4D)))
+                                IconButton(onClick = { state.toggleDislike(video.id) }) {
+                                    Icon(
+                                        Icons.Filled.ThumbDown, contentDescription = "Dislike",
+                                        tint = if (isDisliked) Color(0xFFFF3355) else Color.White, modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                            ToolPill(Icons.Filled.Share, "Share") { onShare(video) }
+                            ToolPill(Icons.Filled.Download, if (video.isDirect) "Download MP4" else "Download") { onDownload(video) }
+                            ToolPill(Icons.Filled.Bookmark, if (inLater) "Saved" else "Save") {
+                                state.toggleWatchLater(video.id)
+                                toast(if (inLater) "Removed from Watch Later" else "Saved to Watch Later")
+                            }
+                            if (upNext.isNotEmpty()) {
+                                ToolPill(Icons.Filled.SkipNext, "Next") { onOpen(upNext.first()) }
+                            }
+                        }
+
+                        // Description
+                        Surface(
+                            color = Panel2Color,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp).clickable { if (!descOpen) descOpen = true }
+                        ) {
+                            Column(Modifier.padding(14.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(video.viewsLabel, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text(video.age, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    video.tags.take(3).forEach { t ->
+                                        Text("#$t", color = Color(0xFF9FD0FF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                Text(
+                                    video.description,
+                                    color = Color(0xFFF1F1F1),
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 20.sp,
+                                    maxLines = if (descOpen) Int.MAX_VALUE else 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 7.dp)
+                                )
+                                if (video.isDirect && descOpen) {
+                                    Text(
+                                        "⬇ Openly-licensed MP4 — use Download MP4 above for a free offline copy on this device.",
+                                        color = Color(0xFFFFB199), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
+                                    )
+                                }
+                                Row(
+                                    Modifier.padding(top = 6.dp).clickable { descOpen = !descOpen },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(if (descOpen) "Show less" else "…more", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Icon(
+                                        Icons.Filled.ExpandMore, contentDescription = null, tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-        }
 
-        val displayComments = myComments.mapIndexed { i, c ->
-            CommentItem(c.user, Color(0xFFFF0033), c.text, c.likes, c.time, "mine-$i" == video.id)
-        } + seeds.map { s ->
-            CommentItem(s.user, Color(s.colorHex), s.text, s.likes, s.time, false)
-        }
-        items(displayComments) { c ->
-            val key = "${video.id}:${c.user}:${c.text.hashCode()}"
-            val commentLiked = likedComments.contains(key)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Box(
-                    Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.color),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(initials(c.user.removePrefix("@")), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                }
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Row {
-                        Text(c.user, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("  ${c.time}", color = DimColor, fontSize = 12.sp)
+                // ---------------- Comments ----------------
+                item {
+                    Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 24.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${myComments.size + seeds.size + 128} Comments", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                            ChannelAvatar(state.profileName, 38)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                OutlinedTextField(
+                                    value = commentText,
+                                    onValueChange = { commentText = it },
+                                    placeholder = { Text("Add a comment…") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().onFocusChanged { commentFocused = it.isFocused }
+                                )
+                                if (commentFocused || commentText.isNotEmpty()) {
+                                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = { commentText = ""; commentFocused = false }) { Text("Cancel") }
+                                        Button(
+                                            onClick = {
+                                                if (commentText.isNotBlank()) {
+                                                    state.addComment(video.id, commentText)
+                                                    commentText = ""
+                                                    commentFocused = false
+                                                    toast("Comment posted")
+                                                }
+                                            },
+                                            enabled = commentText.isNotBlank()
+                                        ) { Text("Comment") }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Text(c.text, color = Color(0xFFF1F1F1), fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                        IconButton(
-                            onClick = {
-                                likedComments = if (commentLiked) likedComments - key else likedComments + key
-                            },
-                            modifier = Modifier.size(32.dp)
+                }
+
+                val displayComments = myComments.mapIndexed { i, c ->
+                    CommentItem(c.user, Color(0xFFFF0033), c.text, c.likes, c.time, "mine-$i" == video.id)
+                } + seeds.map { s ->
+                    CommentItem(s.user, Color(s.colorHex), s.text, s.likes, s.time, false)
+                }
+                items(displayComments) { c ->
+                    val key = "${video.id}:${c.user}:${c.text.hashCode()}"
+                    val commentLiked = likedComments.contains(key)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Box(
+                            Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.color),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                Icons.Filled.ThumbUp, contentDescription = "Like comment",
-                                tint = if (commentLiked) Color(0xFFFF3355) else DimColor, modifier = Modifier.size(15.dp)
-                            )
+                            Text(initials(c.user.removePrefix("@")), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
-                        Text(c.likes, color = DimColor, fontSize = 12.sp)
-                        IconButton(onClick = { toast("Feedback shared with the creator") }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Filled.ThumbDown, contentDescription = "Dislike comment", tint = DimColor, modifier = Modifier.size(15.dp))
-                        }
-                        TextButton(onClick = { toast("Replies are coming soon") }) {
-                            Text("Reply", color = DimColor, fontSize = 12.sp)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Row {
+                                Text(c.user, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("  ${c.time}", color = DimColor, fontSize = 12.sp)
+                            }
+                            Text(c.text, color = Color(0xFFF1F1F1), fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                                IconButton(
+                                    onClick = {
+                                        likedComments = if (commentLiked) likedComments - key else likedComments + key
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.ThumbUp, contentDescription = "Like comment",
+                                        tint = if (commentLiked) Color(0xFFFF3355) else DimColor, modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                                Text(c.likes, color = DimColor, fontSize = 12.sp)
+                                IconButton(onClick = { toast("Feedback shared with the creator") }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Filled.ThumbDown, contentDescription = "Dislike comment", tint = DimColor, modifier = Modifier.size(15.dp))
+                                }
+                                TextButton(onClick = { toast("Replies are coming soon") }) {
+                                    Text("Reply", color = DimColor, fontSize = 12.sp)
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        // ---------------- Up next ----------------
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Up next", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("Autoplay", color = DimColor, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
-                Switch(checked = state.autoplay, onCheckedChange = { state.updateAutoplay(it) })
-            }
-        }
-        items(upNext.take(14), key = { it.id }) { v ->
-            Box(Modifier.padding(horizontal = 8.dp)) {
-                VideoRow(v, onOpen = { onOpen(v) }, onDownload = { onDownload(v) }, compact = true)
+                // ---------------- Up next ----------------
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Up next", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("Autoplay", color = DimColor, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
+                        Switch(checked = state.autoplay, onCheckedChange = { state.updateAutoplay(it) })
+                    }
+                }
+                items(upNext.take(14), key = { it.id }) { v ->
+                    Box(Modifier.padding(horizontal = 8.dp)) {
+                        VideoRow(v, onOpen = { onOpen(v) }, onDownload = { onDownload(v) }, compact = true)
+                    }
+                }
             }
         }
     }

@@ -416,6 +416,10 @@ fun SubhuTubeApp(controller: MediaController?, onPipRequest: () -> Unit) {
         val id = currentId ?: return@LaunchedEffect
         while (true) {
             savedPos[id] = c.currentPosition
+            val dur = c.duration
+            if (dur > 0) {
+                state.updateProgress(id, c.currentPosition.toFloat() / dur.toFloat())
+            }
             delay(1500)
         }
     }
@@ -508,7 +512,7 @@ fun SubhuTubeApp(controller: MediaController?, onPipRequest: () -> Unit) {
         Scaffold(
             containerColor = BgColor,
             topBar = {
-                if (screen != Screen.Shorts) {
+                if (screen !is Screen.Watch && screen != Screen.Shorts) {
                     TopBar(
                         state = state,
                         notifRead = notifRead,
@@ -906,14 +910,14 @@ private fun BottomNav(screen: Screen, onNavigate: (Screen) -> Unit, onCreate: ()
         )
         NavigationBarItem(
             icon = { Icon(Icons.Filled.Home, contentDescription = "Home") },
-            label = { Text("Home", fontSize = 11.sp) },
+            label = { Text("Home", fontSize = 11.sp, fontWeight = if (screen == Screen.Home) FontWeight.Bold else FontWeight.Normal) },
             selected = screen == Screen.Home,
             onClick = { onNavigate(Screen.Home) },
             colors = colors
         )
         NavigationBarItem(
             icon = { Icon(Icons.Filled.Bolt, contentDescription = "Shorts") },
-            label = { Text("Shorts", fontSize = 11.sp) },
+            label = { Text("Shorts", fontSize = 11.sp, fontWeight = if (screen == Screen.Shorts) FontWeight.Bold else FontWeight.Normal) },
             selected = screen == Screen.Shorts,
             onClick = { onNavigate(Screen.Shorts) },
             colors = colors
@@ -934,14 +938,14 @@ private fun BottomNav(screen: Screen, onNavigate: (Screen) -> Unit, onCreate: ()
         )
         NavigationBarItem(
             icon = { Icon(Icons.Filled.Subscriptions, contentDescription = "Subscriptions") },
-            label = { Text("Subs", fontSize = 11.sp) },
+            label = { Text("Subs", fontSize = 11.sp, fontWeight = if (screen == Screen.Subscriptions) FontWeight.Bold else FontWeight.Normal) },
             selected = screen == Screen.Subscriptions,
             onClick = { onNavigate(Screen.Subscriptions) },
             colors = colors
         )
         NavigationBarItem(
             icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = "You") },
-            label = { Text("You", fontSize = 11.sp) },
+            label = { Text("You", fontSize = 11.sp, fontWeight = if (screen == Screen.Library) FontWeight.Bold else FontWeight.Normal) },
             selected = screen == Screen.Library,
             onClick = { onNavigate(Screen.Library) },
             colors = colors
@@ -984,7 +988,7 @@ private fun MiniPlayerCard(
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).clickable { onExpand() }
             ) {
                 if (video.isDirect) {
-                    PlayerHost(player = controller, modifier = Modifier.fillMaxSize(), useController = false)
+                    PlayerHost(player = controller, modifier = Modifier.fillMaxSize())
                 } else {
                     YtPlayer(video = video, modifier = Modifier.fillMaxSize(), muted = true, autoStart = true)
                 }
