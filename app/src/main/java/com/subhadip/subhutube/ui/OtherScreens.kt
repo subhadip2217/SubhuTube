@@ -277,7 +277,7 @@ fun VideoListScreen(
             EmptyState(
                 icon, emptyTitle, emptyText,
                 if (onAddVideo != null) "Add a video" else "Browse videos",
-                onAddVideo ?: onBrowse
+                onAction = onAddVideo ?: onBrowse
             )
         } else {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
