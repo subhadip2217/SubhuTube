@@ -1,6 +1,7 @@
 package com.subhadip.subhutube.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -83,8 +84,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.subhadip.subhutube.BuildConfig
 import com.subhadip.subhutube.data.VideoItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -707,7 +710,15 @@ suspend fun verifyYouTube(video: VideoItem): VerifyResult = withContext(Dispatch
 }
 
 @Composable
-fun SettingsScreen(state: AppState, onOpenPremium: () -> Unit) {
+fun SettingsScreen(
+    state: AppState,
+    onOpenPremium: () -> Unit,
+    updateMessage: String,
+    updateAvailable: Boolean,
+    updateActionLabel: String,
+    onCheckUpdates: () -> Unit,
+    onUpdateAction: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var name by remember(state.profileName) { mutableStateOf(state.profileName) }
@@ -763,6 +774,30 @@ fun SettingsScreen(state: AppState, onOpenPremium: () -> Unit) {
                     state.updatePremium(it); toast(if (it) "Premium active — ₹0" else "Premium off — free plan")
                 }
                 TextButton(onClick = onOpenPremium) { Text("View Premium details") }
+            }
+        }
+
+        item {
+            SettingsCard("App updates") {
+                Text(
+                    "You\u2019re on SubhuTube ${BuildConfig.VERSION_NAME}. SubhuTube checks GitHub Releases automatically when the app opens \u2014 if a newer version exists, an update prompt appears here and on launch, with one-tap download and install. No more downloading APKs from GitHub by hand.",
+                    color = DimColor, fontSize = 13.sp, lineHeight = 19.sp
+                )
+                if (updateMessage.isNotBlank()) {
+                    Text(
+                        updateMessage,
+                        color = if (updateAvailable) Color(0xFF7EE2A0) else DimColor,
+                        fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
+                SpacerH(14)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onCheckUpdates) { Text("Check for updates") }
+                    if (updateAvailable) {
+                        Button(onClick = onUpdateAction) { Text(updateActionLabel) }
+                    }
+                }
             }
         }
 
@@ -940,6 +975,8 @@ fun SearchScreen(
     searching: Boolean,
     notice: String,
     onSubmitSearch: (String) -> Unit,
+    onLiveSearch: (String) -> Unit,
+    onOpenSettings: () -> Unit,
     onOpen: (VideoItem) -> Unit,
     onDownload: (VideoItem) -> Unit,
     onShare: (VideoItem) -> Unit
@@ -948,6 +985,26 @@ fun SearchScreen(
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+
+    // Search-as-you-type over the built-in library (debounced), like YouTube.
+    // Full submits (keyboard/init) still handle links and live API search.
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.isNotBlank() && q != initialQuery.trim()) {
+            delay(350)
+            onLiveSearch(query)
+        }
+    }
+
+    fun openBrowserSearch() {
+        try {
+            val url = "https://www.youtube.com/results?search_query=" +
+                URLEncoder.encode(initialQuery.trim(), "UTF-8")
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            Toast.makeText(context, "No browser found", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
@@ -1041,11 +1098,28 @@ fun SearchScreen(
 
         if (results.isEmpty() && !searching && initialQuery.isNotBlank()) {
             item {
-                EmptyState(
-                    Icons.Filled.Search,
-                    "No matches found",
-                    "Try different keywords — or paste a full YouTube / MP4 link into the search box to open it directly."
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 44.dp)
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = DimColor, modifier = Modifier.size(52.dp))
+                    Text(
+                        "No matches in the built-in library",
+                        color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.padding(top = 16.dp)
+                    )
+                    Text(
+                        "Try different keywords, or paste a full YouTube / MP4 link above to open it directly. You can also search all of YouTube in your browser, or enable live in-app search with a free YouTube Data API key in Settings.",
+                        color = DimColor, fontSize = 13.5.sp, lineHeight = 20.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    SpacerH(18)
+                    Button(onClick = { openBrowserSearch() }) { Text("Search on YouTube") }
+                    SpacerH(6)
+                    TextButton(onClick = onOpenSettings) { Text("Enable live search in Settings") }
+                }
             }
         }
 

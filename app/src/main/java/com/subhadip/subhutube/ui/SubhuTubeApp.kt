@@ -2,6 +2,7 @@ package com.subhadip.subhutube.ui
 
 import android.app.DownloadManager
 import android.content.Context
+import androidx.core.content.FileProvider
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
@@ -71,6 +72,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -108,17 +110,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import com.subhadip.subhutube.BuildConfig
 import com.subhadip.subhutube.data.Catalog
 import com.subhadip.subhutube.data.DownloadRecord
 import com.subhadip.subhutube.data.LinkParser
 import com.subhadip.subhutube.data.Source
 import com.subhadip.subhutube.data.Store
+import com.subhadip.subhutube.data.UpdateInfo
+import com.subhadip.subhutube.data.Updater
 import com.subhadip.subhutube.data.VideoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -208,6 +214,15 @@ fun SubhuTubeApp(controller: MediaController?, onPipRequest: () -> Unit) {
     var notifRead by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var searchNotice by remember { mutableStateOf("") }
+
+    // ---- in-app updater state ----
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateMessage by remember { mutableStateOf("") }
+    var updateDialogDismissed by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var downloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf(0f) }
+    var downloadedApk by remember { mutableStateOf<File?>(null) }
     val savedPos = remember { mutableMapOf<String, Long>() }
 
     val currentVideo = state.byId(currentId)
@@ -337,7 +352,9 @@ fun SubhuTubeApp(controller: MediaController?, onPipRequest: () -> Unit) {
             navigate(Screen.Home)
             return
         }
-        val ytId = LinkParser.youtubeId(q)
+        // Only real YouTube URLs open the player from search; a bare
+        // 11-character word is an ordinary query, not a video ID.
+        val ytId = if (q.contains("youtube.") || q.contains("youtu.be")) LinkParser.youtubeId(q) else null
         if (ytId != null) {
             val existing = state.allVideos.firstOrNull { it.ytId == ytId }
             if (existing != null) {
@@ -383,6 +400,70 @@ fun SubhuTubeApp(controller: MediaController?, onPipRequest: () -> Unit) {
         }
     }
 
+    /** Search-as-you-type: filters the built-in library live (no link opening, no API calls). */
+    fun liveSearch(raw: String) {
+        val q = raw.trim()
+        if (q.isBlank()) return
+        if (q.contains("youtube.") || q.contains("youtu.be") || LinkParser.isDirectUrl(q)) return
+        state.apiVideos = emptyList()
+        screen = Screen.Search(q)
+    }
+
+    // ---------- in-app updater ----------
+    fun checkForUpdates(showDialog: Boolean) {
+        scope.launch {
+            updateMessage = "Checking for updates\u2026"
+            val info = Updater.latest()
+            when {
+                info == null -> {
+                    updateMessage = "Couldn't check right now \u2014 check your connection and try again."
+                }
+                Updater.isNewer(info.versionName, BuildConfig.VERSION_NAME) -> {
+                    updateInfo = info
+                    updateMessage = "Version ${info.versionName} is available."
+                    if (showDialog && !updateDialogDismissed) showUpdateDialog = true
+                }
+                else -> {
+                    updateInfo = null
+                    updateMessage = "You're up to date (SubhuTube ${BuildConfig.VERSION_NAME})."
+                }
+            }
+        }
+    }
+
+    fun startUpdateDownload() {
+        val info = updateInfo ?: return
+        if (downloadingUpdate) return
+        scope.launch {
+            downloadingUpdate = true
+            downloadProgress = 0f
+            try {
+                val dir = File(context.cacheDir, "updates")
+                val file = Updater.downloadApk(info.url, dir) { frac -> downloadProgress = frac }
+                downloadedApk = file
+                updateMessage = "Update ${info.versionName} downloaded \u2014 tap Install update."
+            } catch (e: Exception) {
+                toast("Update download failed: ${e.message}")
+                updateMessage = "Download failed \u2014 tap Download update to retry."
+            }
+            downloadingUpdate = false
+        }
+    }
+
+    fun installDownloadedApk() {
+        val file = downloadedApk ?: return
+        try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            toast("Couldn't open the installer: ${e.message}")
+        }
+    }
+
     // Autoplay-next on track end (direct videos, watch screen).
     val latestCurrentId by rememberUpdatedState(currentId)
     val latestOverlay by rememberUpdatedState(overlay)
@@ -408,6 +489,11 @@ fun SubhuTubeApp(controller: MediaController?, onPipRequest: () -> Unit) {
             c.addListener(listener)
             onDispose { c.removeListener(listener) }
         }
+    }
+
+    // Silent update check once per launch (prompt only if a newer release exists).
+    LaunchedEffect(Unit) {
+        checkForUpdates(showDialog = true)
     }
 
     // Remember playback position for resume.
@@ -587,6 +673,8 @@ fun SubhuTubeApp(controller: MediaController?, onPipRequest: () -> Unit) {
                         searching = searching,
                         notice = searchNotice,
                         onSubmitSearch = { submitSearch(it) },
+                        onLiveSearch = { liveSearch(it) },
+                        onOpenSettings = { navigate(Screen.Settings) },
                         onOpen = { openVideo(it) },
                         onDownload = { handleDownload(it) },
                         onShare = { shareVideo(it) }
@@ -671,7 +759,14 @@ fun SubhuTubeApp(controller: MediaController?, onPipRequest: () -> Unit) {
                     is Screen.Premium -> PremiumScreen(state = state)
                     is Screen.Settings -> SettingsScreen(
                         state = state,
-                        onOpenPremium = { navigate(Screen.Premium) }
+                        onOpenPremium = { navigate(Screen.Premium) },
+                        updateMessage = updateMessage,
+                        updateAvailable = updateInfo != null,
+                        updateActionLabel = if (downloadedApk != null) "Install update" else "Download update",
+                        onCheckUpdates = { checkForUpdates(showDialog = false) },
+                        onUpdateAction = {
+                            if (downloadedApk != null) installDownloadedApk() else startUpdateDownload()
+                        }
                     )
                 }
 
@@ -706,6 +801,22 @@ fun SubhuTubeApp(controller: MediaController?, onPipRequest: () -> Unit) {
                 }
             }
         }
+    }
+
+    val pendingUpdate = updateInfo
+    if (showUpdateDialog && pendingUpdate != null) {
+        UpdateDialog(
+            info = pendingUpdate,
+            downloading = downloadingUpdate,
+            progress = downloadProgress,
+            downloaded = downloadedApk != null,
+            onDownload = { startUpdateDownload() },
+            onInstall = { installDownloadedApk() },
+            onDismiss = {
+                showUpdateDialog = false
+                updateDialogDismissed = true
+            }
+        )
     }
 
     if (uploadOpen) {
@@ -1087,6 +1198,63 @@ private fun AudioBarCard(
 // ============================================================
 // Dialogs
 // ============================================================
+@Composable
+private fun UpdateDialog(
+    info: UpdateInfo,
+    downloading: Boolean,
+    progress: Float,
+    downloaded: Boolean,
+    onDownload: () -> Unit,
+    onInstall: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!downloading) onDismiss() },
+        title = { Text("Update available", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text(
+                    "SubhuTube ${info.versionName} is ready (you have ${BuildConfig.VERSION_NAME}).",
+                    color = DimColor, fontSize = 14.sp
+                )
+                if (info.notes.isNotBlank()) {
+                    Text(
+                        info.notes,
+                        color = DimColor, fontSize = 13.sp, lineHeight = 19.sp,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
+                if (downloading) {
+                    SpacerH(16)
+                    LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        "Downloading update\u2026 ${(progress * 100).toInt()}%",
+                        color = DimColor, fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                } else if (downloaded) {
+                    Text(
+                        "Download complete \u2014 tap Install to update. Your library and settings stay intact.",
+                        color = Color(0xFF7EE2A0), fontSize = 13.5.sp,
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (downloaded) onInstall() else onDownload() },
+                enabled = !downloading
+            ) {
+                Text(if (downloaded) "Install update" else "Download update")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !downloading) { Text("Later") }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UploadDialog(
